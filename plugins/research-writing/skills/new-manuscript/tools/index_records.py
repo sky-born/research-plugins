@@ -11,7 +11,7 @@ the target syntax in `_location.py`. Records made before 0.14 spell the labels i
 A record without a target gives a warning and is left out of the reverse index by section.
 The index is written in English and refused in a project whose tracker anchors are still Korean or mixed (exit 5).
 """
-import os, re, sys, io
+import argparse, os, re, sys, io
 
 def _utf8_console():
     """The default Windows console (cp949) cannot print characters such as '—' and dies mid-output.
@@ -170,8 +170,9 @@ def check():
     print('Section markers without a file (left out of the index): %d' % len(orphans))
     for eid, secs in orphans:
         print('  %s\t%s' % (eid, ' · '.join(secs)))
-    print('Records indexed as text without a file: %d — %s' % (len(free), ' · '.join('%s: %s' % (t, ' '.join(v)) for t, v in free.items())))
-    print('Records that touched only excluded files: %d — %s' % (len(only_excl), ' · '.join(only_excl)))
+    for label, items in (('Records indexed as text without a file', ['%s: %s' % (t, ' '.join(v)) for t, v in free.items()]),
+                         ('Records that touched only excluded files', list(only_excl))):
+        print('%s: %d' % (label, len(items)) + (' — ' + ' · '.join(items) if items else ''))
     return 0
 
 
@@ -215,7 +216,15 @@ def _build_index_locked():
     return 0
 
 
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Builds the record index from the completion records.')
+    ap.add_argument('--check-targets', action='store_true',
+                    help='show the targets of old records the syntax could not confirm; changes no file')
+    for old, new in _LEGACY_FLAGS.items():                 # the old name of the flag is accepted too
+        if new == '--check-targets':
+            ap.add_argument(old, dest='check_targets', action='store_true', help=argparse.SUPPRESS)
+    return check() if ap.parse_args(argv).check_targets else build_index()
+
+
 if __name__ == '__main__':
-    if any(_LEGACY_FLAGS.get(a, a) == '--check-targets' for a in sys.argv[1:]):   # the old name of the flag is accepted too
-        sys.exit(check())
-    sys.exit(build_index())
+    sys.exit(main())

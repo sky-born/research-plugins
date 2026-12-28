@@ -121,15 +121,15 @@ def save_new(data, target, library):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Read-only source and index checks; writes only the JSON report named with --out.")
     parser.add_argument("--config", required=True, help="Verified paperindex.config.json path")
     commands = parser.add_subparsers(dest="command", required=True)
-    snapshot = commands.add_parser("snapshot")
+    snapshot = commands.add_parser("snapshot", help="record the current state of the source and the index")
     snapshot.add_argument("--out", required=True, help="New source/index snapshot JSON")
-    verify = commands.add_parser("verify")
-    verify.add_argument("--before", required=True)
+    verify = commands.add_parser("verify", help="compare the current state with an earlier snapshot")
+    verify.add_argument("--before", required=True, help="Snapshot JSON taken earlier")
     verify.add_argument("--out", required=True, help="New verification report JSON")
-    verify.add_argument("--require-index-unchanged", action="store_true")
+    verify.add_argument("--require-index-unchanged", action="store_true", help="Report an issue when the index or text cache changed")
     args = parser.parse_args()
     current = state(config.load(args.config))
     if args.command == "verify":

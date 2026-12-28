@@ -701,7 +701,7 @@ def cmd_doctor(args):
 def _oa_args(p):
     """OA fetch options for scopus and scopus-merge. They do not change the search scope."""
     p.add_argument("--fetch-oa", dest="fetch_oa", action="store_true",
-                   help="after matching, fetch missing OA papers into the staging folder (config oa_staging, default _oa_inbox) and extract their full text")
+                   help="after matching, fetch missing OA papers into the staging folder and extract their full text")
     p.add_argument("--oa-limit", dest="oa_limit", type=int, default=None,
                    help="maximum OA papers fetched per run (default 30)")
     p.add_argument("--oa-recheck", dest="recheck", action="store_true",
@@ -709,30 +709,41 @@ def _oa_args(p):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description="Index a PDF library and search its full text; the library folder is only read.")
     ap.add_argument("--config", help="config file path (default: searched for upward from the current folder)")
     sub = ap.add_subparsers(dest="cmd")
 
-    p = sub.add_parser("init"); p.add_argument("library"); p.add_argument("--index-dir")
-    p.add_argument("--preset"); p.add_argument("--name"); p.add_argument("--out")
+    p = sub.add_parser("init", help="write the config file for a library folder")
+    p.add_argument("library", help="folder of the PDF library")
+    p.add_argument("--index-dir", help="folder for the index and the full-text cache (default: index beside the config)")
+    p.add_argument("--preset", help="tag preset name (default: none)")
+    p.add_argument("--name", help="library name (default: the folder name)")
+    p.add_argument("--out", help="config file to write (default: paperindex.config.json in the current folder)")
     p.set_defaults(fn=cmd_init)
 
-    p = sub.add_parser("index"); p.add_argument("--limit", type=int); p.set_defaults(fn=cmd_index)
-    p = sub.add_parser("reindex")
+    p = sub.add_parser("index", help="extract full text, metadata and tags, and build the index")
+    p.add_argument("--limit", type=int, help="extract at most this many PDFs in this run; run again to continue")
+    p.set_defaults(fn=cmd_index)
+    p = sub.add_parser("reindex", help="add new files only, keeping manual corrections")
     p.add_argument("--force", action="store_true", help="go ahead even if the source has fewer than half as many papers as the index")
     p.set_defaults(fn=cmd_reindex)
-    p = sub.add_parser("resync"); p.set_defaults(fn=cmd_resync)
-    p = sub.add_parser("repair"); p.set_defaults(fn=cmd_repair)
+    p = sub.add_parser("resync", help="re-match paths after file names change")
+    p.set_defaults(fn=cmd_resync)
+    p = sub.add_parser("repair", help="restore the full text of PDFs with broken encoding")
+    p.set_defaults(fn=cmd_repair)
 
-    p = sub.add_parser("tags-auto"); p.add_argument("--top", type=int, default=20)
-    p.add_argument("--min-df", dest="min_df", type=int, default=4)
-    p.add_argument("--sample", type=int, default=350); p.add_argument("--out")
+    p = sub.add_parser("tags-auto", help="draft a tag preset from the corpus")
+    p.add_argument("--top", type=int, default=20, help="number of tags to draft (default 20)")
+    p.add_argument("--min-df", dest="min_df", type=int, default=4, help="a term must appear in at least this many papers (default 4)")
+    p.add_argument("--sample", type=int, default=350, help="papers read for the draft (default 350)")
+    p.add_argument("--out", help="preset file to write (default: tags.auto.json in the index folder)")
     p.set_defaults(fn=cmd_tags_auto)
 
     p = sub.add_parser("search", help="full-text search (adjustable depth)")
-    p.add_argument("terms", nargs="*")
-    p.add_argument("--or", dest="any_of", action="store_true")
-    p.add_argument("--tag", default=""); p.add_argument("--year", default="")
+    p.add_argument("terms", nargs="*", help="terms to search for; all must match unless --or is given")
+    p.add_argument("--or", dest="any_of", action="store_true", help="match any of the terms")
+    p.add_argument("--tag", default="", help="only papers with this tag")
+    p.add_argument("--year", default="", help="only papers of this year or range, such as 2019-2026")
     p.add_argument("--depth", choices=list(DEPTH_PRESETS), default=DEFAULT_DEPTH,
                    help="quick=representative cases only / focus=evidence check (default) / full=print everything")
     p.add_argument("--count-only", dest="count_only", action="store_true",
@@ -747,41 +758,50 @@ def main():
     p.add_argument("-c", "--context", type=int, default=None, help="characters on each side of a snippet")
     p.set_defaults(fn=cmd_search)
 
-    p = sub.add_parser("scopus"); p.add_argument("query")
-    p.add_argument("--count", type=int); p.add_argument("--start", type=int, default=0)
+    p = sub.add_parser("scopus", help="Scopus search with abstracts, matched against owned papers")
+    p.add_argument("query", help="Scopus query, such as TITLE-ABS-KEY(...)")
+    p.add_argument("--count", type=int, help="results to fetch (default: config scopus.count)")
+    p.add_argument("--start", type=int, default=0, help="offset of the first result (default 0)")
     p.add_argument("--all", action="store_true",
                    help=f"fetch every result through pagination ({scopus_mod.PAGE_SIZE} per page — "
                         f"config scopus.page_size, limit {scopus_mod.PAGE_CAP:,})")
     p.add_argument("--view", help="default: try COMPLETE (with abstracts) and fall back to STANDARD if refused")
-    p.add_argument("--sort"); p.add_argument("--name")
-    p.add_argument("-q", "--quiet", action="store_true")
+    p.add_argument("--sort", help="Scopus sort order (default: config scopus.sort)")
+    p.add_argument("--name", help="name of the saved result files (default: made from the query)")
+    p.add_argument("-q", "--quiet", action="store_true", help="save the results without printing the list")
     _oa_args(p)
     p.set_defaults(fn=cmd_scopus)
 
     p = sub.add_parser("scopus-sift", help="filter saved Scopus results with a regex (offline)")
-    p.add_argument("file")
-    p.add_argument("--require", help="keep only entries whose title, abstract or keywords match this regex (case-sensitive by default)")
+    p.add_argument("file", help="saved Scopus results (.json)")
+    p.add_argument("--require", help="keep only entries whose title, abstract or keywords match this regex (case-sensitive)")
     p.add_argument("--exclude", help="drop entries that match this regex")
     p.add_argument("-i", "--ignore-case", dest="ignore_case", action="store_true",
                    help="ignore case — do not use for element-symbol patterns")
-    p.add_argument("--name"); p.add_argument("-q", "--quiet", action="store_true")
+    p.add_argument("--name", help="name of the saved result files (default: the file name plus -sift)")
+    p.add_argument("-q", "--quiet", action="store_true", help="save the results without printing the list")
     p.set_defaults(fn=cmd_scopus_sift)
 
-    p = sub.add_parser("scopus-merge"); p.add_argument("file")
-    p.add_argument("--name"); p.add_argument("-q", "--quiet", action="store_true")
+    p = sub.add_parser("scopus-merge", help="match saved Scopus results against owned papers (offline)")
+    p.add_argument("file", help="saved Scopus results (.json)")
+    p.add_argument("--name", help="name of the saved result files (default: the file name)")
+    p.add_argument("-q", "--quiet", action="store_true", help="save the results without printing the list")
     p.add_argument("--keep-launcher", action="store_true", help=argparse.SUPPRESS)   # accepted for old command lines — does nothing
     _oa_args(p)
     p.set_defaults(fn=cmd_scopus_merge)
 
-    p = sub.add_parser("oa-fetch", help="fetch only the missing OA papers in saved Scopus results into the staging folder (never writes to the library)")
-    p.add_argument("file"); p.add_argument("--name")
+    p = sub.add_parser("oa-fetch", help="fetch the missing OA papers of saved Scopus results into the staging folder")
+    p.add_argument("file", help="saved Scopus results (.json)")
+    p.add_argument("--name", help="name of the saved result files (default: the file name)")
     p.add_argument("--limit", type=int, default=None, help="maximum fetched per run (default 30)")
     p.add_argument("--recheck", action="store_true", help="query again entries judged not OA before")
     p.set_defaults(fn=cmd_oa_fetch)
 
-    p = sub.add_parser("scopus-tidy"); p.set_defaults(fn=cmd_scopus_tidy)
+    p = sub.add_parser("scopus-tidy", help="archive launcher files made by versions 0.9 and earlier")
+    p.set_defaults(fn=cmd_scopus_tidy)
 
-    p = sub.add_parser("doctor"); p.set_defaults(fn=cmd_doctor)
+    p = sub.add_parser("doctor", help="health check: missing, duplicate and broken entries")
+    p.set_defaults(fn=cmd_doctor)
 
     args = ap.parse_args()
     if not args.cmd:

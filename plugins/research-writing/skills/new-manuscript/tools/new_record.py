@@ -21,11 +21,12 @@ After creating the record it **also regenerates the record index (`index_records
 brought up to date at once, and the sync check (S4) at the next session start then does not report an outdated index. `--no-index` turns this off (when making several records in a row).
 
 Output  one line on standard output:  E316<TAB>records/E316.md  (notes from the index rebuild go to standard error — standard output carries the number line only)
-Exit    0 success · 1 body format or read error · 2 could not secure a number · 3 refused by a sync check ERROR ·
+Exit    0 success · 1 argument, body format or read error · 2 could not secure a number · 3 refused by a sync check ERROR ·
         5 refused: old-format or mixed anchors
 
 The script lives in the tools folder and reads the records folder and prefix from `.manuscript/project.json` (`_config.py`).
 """
+import argparse
 import io
 import os
 import re
@@ -54,13 +55,16 @@ def _rebuild_index(root):
 
 def main(argv):
     _utf8_console()
-    rebuild = '--no-index' not in argv[1:]
-    args = [a for a in argv[1:] if a != '--no-index']
-    if len(args) != 1 or args[0] in ('-h', '--help'):
-        print(__doc__)
-        return 1
+    ap = argparse.ArgumentParser(description='Creates a completion record file under the next free number.')
+    ap.add_argument('body_file', help='UTF-8 file whose first line is "# E? — <title>"')
+    ap.add_argument('--no-index', action='store_true', help='do not rebuild the record index afterwards')
     try:
-        body = io.open(args[0], encoding='utf-8-sig').read()
+        a = ap.parse_args(argv[1:])
+    except SystemExit as e:                     # 2 means "could not secure a number" here, so an argument error stays 1
+        return 1 if e.code else 0
+    rebuild = not a.no_index
+    try:
+        body = io.open(a.body_file, encoding='utf-8-sig').read()
     except OSError as e:
         print('Could not read the body file: %s' % e)
         return 1

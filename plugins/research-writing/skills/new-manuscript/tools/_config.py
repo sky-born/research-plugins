@@ -821,7 +821,9 @@ def require_writable_format(cfg, tool):
 
 
 if __name__ == '__main__':
+    import argparse
     _utf8_console()
+    argparse.ArgumentParser(description='Prints the settings the tools read for the project of the current folder.').parse_args()
     c = load()
     print('project    :', c.name, '(%s)' % c.kind)
     print('root       :', c.root)

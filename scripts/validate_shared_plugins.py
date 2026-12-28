@@ -81,8 +81,8 @@ def validate(root: Path) -> tuple[list[str], int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=REPO_ROOT)
+    parser = argparse.ArgumentParser(description="Read-only validation of the shared Claude/Codex distribution contract.")
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root (default: this clone)")
     args = parser.parse_args()
     errors, skill_count = validate(args.root.resolve())
     if errors:

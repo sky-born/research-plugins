@@ -77,9 +77,9 @@ def match(cite, rows, threshold=0.62):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="citecheck.config.json")
-    ap.add_argument("--out")
+    ap = argparse.ArgumentParser(description="Extract the citations from a manuscript and match them against the literature index.")
+    ap.add_argument("--config", default="citecheck.config.json", help="config file (default: citecheck.config.json)")
+    ap.add_argument("--out", help="write the tables to this file instead of printing them")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
     base = os.path.dirname(os.path.abspath(a.config))

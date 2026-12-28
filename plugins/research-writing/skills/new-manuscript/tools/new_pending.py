@@ -22,9 +22,10 @@ Not covered — another computer getting the same number (the sync check watches
 The next `tidy_tracker.py --apply` brings the location table and trigger table of the list (index file) up to date.
 
 Output  one line on standard output:  D137<TAB>tracker_pending.md  (notes and warnings go to standard error — standard output carries the number line only)
-Exit    0 success · 1 row format error · 2 table not found (letter out of scope · no section or table · several tables) · 3 refused by a sync check ERROR ·
+Exit    0 success · 1 argument or row format error · 2 table not found (letter out of scope · no section or table · several tables) · 3 refused by a sync check ERROR ·
         4 could not take the lock (run again) · 5 refused: old-format or mixed anchors (`_config.require_writable_format`)
 """
+import argparse
 import io
 import os
 import re
@@ -173,12 +174,14 @@ def register(cfg, sync, row, letter):
 
 def main(argv):
     _utf8_console()
-    args = argv[1:]
-    if len(args) != 1 or args[0] in ('-h', '--help'):
-        print(__doc__)
-        return 1
+    ap = argparse.ArgumentParser(description='Registers a new open item under the next free number of its letter.')
+    ap.add_argument('row_file', help='UTF-8 file with one table row whose ID cell is <letter>?')
     try:
-        row, letter = read_row(args[0])
+        a = ap.parse_args(argv[1:])
+    except SystemExit as e:                     # 2 means "table not found" here, so an argument error stays 1
+        return 1 if e.code else 0
+    try:
+        row, letter = read_row(a.row_file)
         cfg = load()
         require_writable_format(cfg, 'new_pending')        # English anchors only — an old or mixed project is migrated first
         from _sync import Sync, refuse_if_alert

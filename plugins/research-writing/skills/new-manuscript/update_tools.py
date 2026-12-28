@@ -376,7 +376,7 @@ def main(argv=None):
     ap.add_argument('--force', action='append', default=[], metavar='DST', help='also replace a locally edited file (after a backup)')
     ap.add_argument('--add', action='append', default=[], metavar='DST', help='add a missing file')
     ap.add_argument('--scan', metavar='FOLDER', help='status table of the projects below')
-    ap.add_argument('--depth', type=int, default=3)
+    ap.add_argument('--depth', type=int, default=3, help='with --scan: folder levels to search (default: 3)')
     ap.add_argument('--sync-override', action='store_true', help='apply even with an ERROR in the sync check (S10) — only after the user confirms')
     a = ap.parse_args(argv)
     manifest, hist = load_manifest()

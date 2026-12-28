@@ -44,7 +44,7 @@ def synchronize(root: Path, check: bool) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Copy the canonical shared modules into the install units that use them.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Repository root")
     parser.add_argument("--check", action="store_true", help="Report drift without writing any file")
     args = parser.parse_args()

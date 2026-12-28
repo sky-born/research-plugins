@@ -108,8 +108,8 @@ def build() -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--check', action='store_true')
+    ap = argparse.ArgumentParser(description='Builds the hash list of managed files (tool_hashes.json).')
+    ap.add_argument('--check', action='store_true', help='only check that the file is current; write nothing')
     a = ap.parse_args()
     data = build()
     text = json.dumps(data, ensure_ascii=False, indent=1) + '\n'

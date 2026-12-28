@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -34,8 +35,8 @@ SYNC_STATE = Path(tempfile.mkdtemp(prefix="tracker-sync-state-"))
 os.environ.setdefault("SYNC_STATE_HOME", str(SYNC_STATE))     # sync state goes to a temp folder, not the real home
 
 
-def run(cmd, cwd, codes=(0,)):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=120)
+def run(cmd, cwd, codes=(0,), env=None):
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
     assert r.returncode in codes, f"{cmd}\n{r.stdout}\n{r.stderr}"
     return r
 
@@ -660,6 +661,44 @@ class UpdateToolsTests(Fixtures):
         self.assertIn("same after two runs: yes", r.stdout)
         self.assertIn("tracker_records_index.md", r.stdout)
         self.assertEqual(before, snapshot(p), "the preview must not write to the original")
+
+    def test_preview_resolves_paths_as_the_project_does_and_leaves_nothing_behind(self):
+        # `data/run1` and `data/run1/` make one row only while the folder exists, and `shared_lib` resolves to `../shared_lib` only
+        # while it sits beside the project — a copy without those names shows row changes no tool made
+        p = self.journal("preview names")
+        write(p / "data" / "run1" / "a.csv", "x\n")
+        (self.scratch / "shared_lib").mkdir(exist_ok=True)
+        en = "# E{n} — item {n}\n\n**Completed** 2026-09-1{n}\n**Target** {tgt}\n**Status** confirmed\n\nBody.\n"
+        for n, tgt in ((1, "`data/run1`"), (2, "`data/run1/` · `shared_lib/x.txt`")):
+            write(p / "records" / f"E{n}.md", en.format(n=n, tgt=tgt))
+        run(PY + [str(p / "tools" / "index_records.py")], cwd=p)
+        run(PY + [str(p / "tools" / "tidy_tracker.py"), "--apply"], cwd=p, codes=(0, 1))
+        idx = (p / "tracker_records_index.md").read_text(encoding="utf-8")
+        self.assertIn("| `data/run1/` | — | E1 · E2 |", idx)
+        self.assertIn("| `../shared_lib/x.txt` | — | E2 |", idx)
+        os.chmod(p / "data", stat.S_IREAD | stat.S_IEXEC)        # a read-only folder, as a customised Windows folder is
+        self.addCleanup(os.chmod, p / "data", stat.S_IRWXU)
+        temp = self.scratch / "preview temp"
+        temp.mkdir()
+        state_home = Path(os.environ["SYNC_STATE_HOME"])
+        states, before = sorted(os.listdir(state_home)), snapshot(p)
+        r = run(PY + [str(ROOT / "scripts" / "preview_projects.py"), str(p)], cwd=ROOT,
+                env=dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp)))
+        self.assertIn("baseline equals the original: yes", r.stdout)
+        self.assertRegex(r.stdout, r"tracker_records_index\.md\s+same", r.stdout)
+        self.assertEqual(before, snapshot(p), "the preview must not write to the original")
+        self.assertEqual(os.listdir(temp), [], "the preview deletes its temporary folder")
+        self.assertEqual(states, sorted(os.listdir(state_home)), "the sync state of the copy stays in that temporary folder")
+
+    def test_preview_cleanup_removes_read_only_paths(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        preview = importlib.import_module("preview_projects")
+        box = self.scratch / "cleanup"
+        write(box / "folder" / "file.txt", "x\n")
+        os.chmod(box / "folder" / "file.txt", stat.S_IREAD)
+        os.chmod(box / "folder", stat.S_IREAD | stat.S_IEXEC)
+        preview.remove_tree(box)
+        self.assertFalse(box.exists())
 
     def test_hash_list_is_fresh_and_manifest_is_the_source(self):
         manifest = json.loads((SKILL / "managed_files.json").read_text(encoding="utf-8"))

@@ -5,6 +5,17 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 
 ## research-writing
 
+### 0.14.3 — 2026-12-28
+
+- Every tool answers `--help` with a short usage, one line per option, and writes nothing. `index_records.py --help` used to rebuild the
+  record index, and `check_numbers.py --help` stopped with `FileNotFoundError`
+- A tool refuses an option it does not know and writes nothing — `index_records.py` used to rebuild the index whatever the argument.
+  The exit code is 2, except where 2 has another meaning: `check_sync.py` exits 3, as its description said (it used to exit 2, the
+  code of an unconfirmed ERROR), and `new_pending.py` and `new_record.py` exit 1
+- `index_records.py --check-targets` ends a line with the count when its list is empty, instead of an empty `— `
+- **Existing projects** — after updating the plugin, run `update_tools.py <project> --apply` once to bring in the new tool copies.
+  Copies that have not been updated keep working as they are
+
 ### 0.14.2 — 2026-11-28
 
 - A save of a shared file (`tools/_sync.py`, used by `new_pending.py`, `replace_once` and the sync state) waits out a reader. Windows refuses
@@ -101,6 +112,11 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 - `plugin.json` has the keyword `scaffold`, which only the marketplace entry had
 
 ## paper-index
+
+### 0.12.3 — 2026-12-28
+
+- `papertool.py`, `verify_index.py` and the `citecheck.py` template answer `--help` with a short usage — one line for every command
+  and option, in place of the whole module description. Nothing else changes
 
 ### 0.12.2 — 2026-11-28
 

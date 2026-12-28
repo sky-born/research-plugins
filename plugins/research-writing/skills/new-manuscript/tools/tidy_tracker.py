@@ -861,9 +861,9 @@ class Tidy:
 
 
 def main():
-    ap = argparse.ArgumentParser(add_help=True)
+    ap = argparse.ArgumentParser(description='Tidies and checks the tracker files; only diagnoses unless --apply is given.')
     ap.add_argument('--apply', action='store_true', help='apply the changes to the files instead of only diagnosing')
-    ap.add_argument('--dir', default=project_root())
+    ap.add_argument('--dir', default=project_root(), help="project root (default: searched from this file's location or the current folder)")
     ap.add_argument('--focus', metavar='ch3|off',
                     help='when working on one chapter: copies the bodies of the items for that chapter into §6 of the list')
     a = ap.parse_args()

@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Run the canonical tools on a **copy** of a sibling project's tracker files to see what a release would change. Never writes to the original.
+"""Run the canonical tools on a **copy** of a sibling project to see what a release would change. Never writes to the original.
 
     python -X utf8 scripts/preview_projects.py <project> [<project> ...]
         [--set tracker.record_index_exclude='["archive/"]' ...]   value (JSON) to put in the copy's project.json
-        [--with-manuscript]                                     also copy the manuscript folder and run check_numbers
+        [--with-manuscript]                                     copy the manuscript folder with its content and run check_numbers
         [--focus chN]                                           focus diagnostics count for that chapter
         [--keep]                                                keep the temporary folder (prints its path)
         [--diff]                                                print a unified diff of changed generated files
         [--grammar]                                             also run the grammar_baseline scenarios on a manuscript copy (tests/grammar_scenarios.py)
         [--state-from <sync-state folder>]                      after the run, check the copy as another computer would — with a copy of that state
 
-What it does — copies tracker files · records · settings · hooks · tools to a temporary folder, overwrites them with the
-canonical files listed in `managed_files.json`, runs `update_tools.py --apply` on the copy (the command a user runs — it migrates the
-tracker anchors and rebuilds; a following `migrate_format.py` preview must find nothing), runs `index_records.py` and `tidy_tracker.py --apply` (twice — the second
-run must change nothing) and compares with the original. Reports the format before and after · the migration plan · changed files ·
-line endings · sizes · row counts of index §1 and list §3. With `--state-from`, a copy of a computer's sync state for the project
+The copy — everything the preview makes sits under one temporary folder, deleted at the end (a path that could not be deleted is
+printed). Files the tools read keep their content: the sync check's own list of shared files (tracker files · records · manuscript
+`.md`), settings, hooks and tools. Every other file of the project, and every name beside the project folder, is an empty file or
+folder of the same name — the location syntax only asks whether a path exists, also one level above the root. The sync state of every
+run stays in that temporary folder, whatever `SYNC_STATE_HOME` says.
+
+What it does — first runs the project's **own** tools on the copy (`index_records.py`, `tidy_tracker.py --apply`), keeps the result as
+the baseline and says whether it equals the original. Then it overwrites the tools with the canonical files listed in
+`managed_files.json`, runs `update_tools.py --apply` (the command a user runs — it migrates the tracker anchors and rebuilds; a
+following `migrate_format.py` preview must find nothing), `index_records.py` and `tidy_tracker.py --apply` (twice — the second run must
+change nothing) and compares with the baseline, so the two sides differ only in the tools. Reports the format before and after · the
+migration plan · changed files · line endings · sizes · row counts of index §1 and list §3. `--set` values go into the copy after the
+baseline, so their effect is part of the differences. With `--state-from`, a copy of a computer's sync state for the project
 (`~/.claude/sync-state/<id>`) is placed under the copy's project id and `check_sync.py` runs with it — what that computer's session
 start would report after Drive delivers the migrated files.
 
@@ -33,6 +41,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,6 +52,9 @@ SKILL = REPO_ROOT / 'plugins' / 'research-writing' / 'skills' / 'new-manuscript'
 PY = [sys.executable, '-X', 'utf8', '-B']
 sys.path.insert(0, str(SKILL / 'tools'))
 import _config  # noqa: E402
+import _sync  # noqa: E402
+
+SKIP_DIRS = ('__pycache__', '.git')
 
 
 def load_cfg(project: Path) -> dict:
@@ -70,8 +82,72 @@ def names(cfg: dict) -> dict:
     return _config._merge(_config.DEFAULTS, cfg)
 
 
-def copy_tree(src: Path, dst: Path):
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns('__pycache__'), dirs_exist_ok=True)
+def copy_names(project: Path, dst: Path, whole: set, folders: list):
+    """The project under `dst` — a file the tools read (in `whole`, or under one of `folders`) with its content and time, every other
+    file as an empty file, and beside `dst` the names found beside the project. Returns (files with content, names only, paths not made)."""
+    prefixes = tuple(_config.nfc(f.replace('\\', '/').strip('/')) + '/' for f in folders)
+    kept, named, failed = 0, 0, []
+    for d, dirs, files in os.walk(project):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        rel_d = Path(d).relative_to(project)
+        try:
+            (dst / rel_d).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            failed.append(rel_d.as_posix())
+            dirs[:] = []
+            continue
+        for f in files:
+            rel = (rel_d / f).as_posix()
+            key = _config.nfc(rel)
+            try:
+                if key in whole or key.startswith(prefixes):
+                    st = os.stat(Path(d) / f)
+                    shutil.copyfile(Path(d) / f, dst / rel)
+                    os.utime(dst / rel, ns=(st.st_atime_ns, st.st_mtime_ns))
+                    kept += 1
+                else:
+                    (dst / rel).touch()
+                    named += 1
+            except OSError:
+                failed.append(rel)
+    for entry in os.scandir(project.parent):
+        if entry.name != project.name:
+            try:
+                (dst.parent / entry.name).mkdir() if entry.is_dir() else (dst.parent / entry.name).touch()
+            except OSError:
+                failed.append('../' + entry.name)
+    return kept, named, failed
+
+
+def remove_tree(path: Path):
+    """Deletes a temporary folder and prints what is left. A read-only attribute stops a delete on Windows, so it is cleared first."""
+    left = []
+
+    def drop(p, rm):
+        try:
+            os.chmod(p, stat.S_IRWXU)
+            rm(p)
+        except OSError:
+            left.append(p)
+
+    for d, _dirs, files in os.walk(path, topdown=False):
+        try:
+            os.chmod(d, stat.S_IRWXU)
+        except OSError:
+            pass
+        for f in files:
+            drop(os.path.join(d, f), os.remove)
+        drop(d, os.rmdir)
+    if left:
+        print(f'! could not delete {len(left)} path(s) under {path} — first: {left[0]}')
+
+
+def own_tool(root: Path, tools_dir: str, src: str):
+    """The project's own copy of a managed tool, under its current or its old file name."""
+    for name in (Path(src).name, _config.LEGACY_TOOL_NAMES.get(src)):
+        if name and (root / tools_dir / name).is_file():
+            return root / tools_dir / name
+    return None
 
 
 def block_rows(text: str, start: str, end: str) -> int:
@@ -92,10 +168,9 @@ def set_key(cfg: dict, dotted: str, value):
     d[keys[-1]] = value
 
 
-def run(cmd, cwd: Path):
+def run(cmd, cwd: Path, state: Path):
     # per-computer state of the sync guard goes to the preview's temporary folder, not the real home — the copy's ID and fingerprint never touch the real project's state
-    env = dict(os.environ)
-    env.setdefault('SYNC_STATE_HOME', str(Path(tempfile.gettempdir()) / 'preview-sync-state'))
+    env = dict(os.environ, SYNC_STATE_HOME=str(state))
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
     return r.returncode, (r.stdout or '') + (r.stderr or '')
 
@@ -173,7 +248,7 @@ def preview_grammar(project: Path, sets: list[tuple[str, object]], keep: bool) -
         if keep:
             print(f'kept the temporary folder: {tmp}')
         else:
-            shutil.rmtree(tmp, ignore_errors=True)
+            remove_tree(tmp)
 
 
 def location_rows(text: str) -> int:
@@ -195,12 +270,9 @@ def project_format(root: Path) -> str:
     return state + ('' if not per else ' — ' + '; '.join(f'{r}: {"+".join(v)}' for r, v in sorted(per.items())))
 
 
-def other_computer_view(tmp: Path, tools_dir: str, state_from: Path) -> str:
-    """check_sync on the copy with a copy of another computer's sync state for the project."""
-    sys.path.insert(0, str(SKILL / 'tools'))
-    import _sync
+def other_computer_view(tmp: Path, tools_dir: str, state_from: Path, base: Path) -> str:
+    """check_sync on the copy with a copy of another computer's sync state for the project, kept under `base`."""
     raw = names(load_cfg(tmp))
-    base = Path(tempfile.mkdtemp(prefix='preview-other-state-'))
     pid = _sync.project_id(raw.get('project') or tmp.name, str(tmp))
     shutil.copytree(state_from, base / pid, ignore=shutil.ignore_patterns('write.lock*', '*.tmp*'))
     env = dict(os.environ, SYNC_STATE_HOME=str(base))
@@ -208,7 +280,6 @@ def other_computer_view(tmp: Path, tools_dir: str, state_from: Path) -> str:
                                        text=True, encoding='utf-8', errors='replace', env=env)
     start = go()                                       # what that computer's session start reports
     damage = go('--damage')                            # every lost line — only files present in the copy (the rest were never copied)
-    shutil.rmtree(base, ignore_errors=True)
     keep, on = [], False
     for line in (damage.stdout or '').splitlines():
         m = re.match(r'^\s*! (.+?) — of \d+ lines', line)
@@ -231,18 +302,34 @@ def preview(project: Path, sets: list[tuple[str, object]], with_manuscript: bool
     records_dir, tools_dir = t['records_dir'], eff['tools_dir']
     manifest = json.loads((SKILL / 'managed_files.json').read_text(encoding='utf-8'))
 
-    tmp = Path(tempfile.mkdtemp(prefix='preview-' + project.name + '-'))
+    box = Path(tempfile.mkdtemp(prefix='preview-' + project.name + '-'))
+    tmp, state = box / 'tree' / project.name, box / 'state'      # one level down — the names beside the project go beside the copy
+    os.environ['SYNC_STATE_HOME'] = str(state)                  # for the Sync object below too
     try:
-        for f in tracker_files:
-            if (project / f).is_file():
-                (tmp / f).parent.mkdir(parents=True, exist_ok=True)     # even when tracker files sit in a subfolder
-                shutil.copy2(project / f, tmp / f)
-        for d in (records_dir, '.manuscript', '.writing', '.claude', tools_dir):
-            if (project / d).is_dir():
-                copy_tree(project / d, tmp / d)
+        whole = {_config.nfc(r) for r in _sync.Sync(_config.Config(str(project), eff)).shared_files()}
+        whole |= {_config.nfc(f.replace('\\', '/')) for f in tracker_files}
+        folders = [records_dir, '.manuscript', '.writing', '.claude', tools_dir]
         src_dir = cfg.get('manuscript', {}).get('source_dir')
-        if with_manuscript and src_dir and (project / src_dir).is_dir():
-            copy_tree(project / src_dir, tmp / src_dir)
+        if with_manuscript and src_dir:
+            folders.append(src_dir)
+        kept, named, failed = copy_names(project, tmp, whole, folders)
+
+        print('=' * 78)
+        print(f'preview  {project}')
+        print(f'temporary folder {box}')
+        print(f'--- copy: {kept} files with content · {named} names only'
+              + (f' · ! {len(failed)} not made (first: {failed[0]})' if failed else ''))
+        print(f'--- format of the original: {project_format(project)}')
+        # the baseline — what the project's own tools make of the copy
+        logs = []
+        for src, extra in (('tools/index_records.py', []), ('tools/tidy_tracker.py', ['--apply'])):
+            tool = own_tool(tmp, tools_dir, src)
+            if tool:
+                rc, out = run(PY + [str(tool)] + extra, tmp, state)
+                logs.append((' '.join(['own', tool.name] + extra) + '  — baseline', rc, out))
+        own_ran = bool(logs)
+        base = {f: (tmp / f).read_bytes() for f in tracker_files if (tmp / f).is_file()}
+        off = [f for f, b in base.items() if (project / f).is_file() and (project / f).read_bytes() != b]
         # overwrite with the canonical files
         for item in manifest['files']:
             s = SKILL / item['src']; d = tmp / item['dst'].replace('{tools_dir}', tools_dir)
@@ -261,38 +348,36 @@ def preview(project: Path, sets: list[tuple[str, object]], with_manuscript: bool
                 set_key(raw, k, v)
             cfg_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
-        print('=' * 78)
-        print(f'preview  {project}')
-        print(f'temporary folder {tmp}')
-        print(f'--- format of the original: {project_format(project)}')
-        logs = []
-        rc, out = run(PY + [str(SKILL / 'update_tools.py'), str(tmp), '--apply'], tmp); logs.append(('update_tools.py --apply', rc, out))
-        rc, out = run(PY + [str(SKILL / 'migrate_format.py'), str(tmp)], tmp); logs.append(('migrate_format.py (after — preview)', rc, out))
-        rc, out = run(PY + [str(tmp / tools_dir / 'index_records.py')], tmp); logs.append(('index_records.py', rc, out))
-        rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--apply'], tmp); logs.append(('tidy_tracker.py --apply', rc, out))
+        rc, out = run(PY + [str(SKILL / 'update_tools.py'), str(tmp), '--apply'], tmp, state); logs.append(('update_tools.py --apply', rc, out))
+        rc, out = run(PY + [str(SKILL / 'migrate_format.py'), str(tmp)], tmp, state); logs.append(('migrate_format.py (after — preview)', rc, out))
+        rc, out = run(PY + [str(tmp / tools_dir / 'index_records.py')], tmp, state); logs.append(('index_records.py', rc, out))
+        rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--apply'], tmp, state); logs.append(('tidy_tracker.py --apply', rc, out))
         snap = {f: (tmp / f).read_bytes() for f in tracker_files if (tmp / f).is_file()}
-        rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--apply'], tmp); logs.append(('tidy_tracker.py --apply (2nd run)', rc, out))
+        rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--apply'], tmp, state); logs.append(('tidy_tracker.py --apply (2nd run)', rc, out))
         idem = all((tmp / f).read_bytes() == b for f, b in snap.items())
         if with_manuscript:
-            rc, out = run(PY + [str(tmp / tools_dir / 'check_numbers.py')], tmp); logs.append(('check_numbers.py', rc, out))
+            rc, out = run(PY + [str(tmp / tools_dir / 'check_numbers.py')], tmp, state); logs.append(('check_numbers.py', rc, out))
         if focus:
-            rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--focus', focus], tmp); logs.append((f'--focus {focus} (diagnostics)', rc, out))
+            rc, out = run(PY + [str(tmp / tools_dir / 'tidy_tracker.py'), '--focus', focus], tmp, state); logs.append((f'--focus {focus} (diagnostics)', rc, out))
         for name, rc, out in logs:
             print(f'--- {name}  (exit {rc})')
             keep_lines = 45 if name.startswith('update_tools.py --apply') else 12
             print('\n'.join('    ' + l for l in out.rstrip().split('\n')[-keep_lines:]))
+        if not own_ran:
+            print('--- baseline: the project has no tools of its own — the files as copied')
+        print('--- baseline equals the original: ' + ('yes' if not off else 'no — ' + ' · '.join(off)
+              + " (the project's own tools would change these now, or the copy does not reproduce the project)"))
         print(f'--- same after two runs: {"yes" if idem else "no — not idempotent"}')
         print(f'--- format of the copy now: {project_format(tmp)}')
         if state_from:
             print('--- check_sync as the computer whose state was copied')
-            print('\n'.join('    ' + l for l in other_computer_view(tmp, tools_dir, Path(state_from)).rstrip().split('\n')))
+            print('\n'.join('    ' + l for l in other_computer_view(tmp, tools_dir, Path(state_from), box / 'other-state').rstrip().split('\n')))
 
-        print('--- differences from the original')
+        print('--- differences from the baseline')
         for f in tracker_files:
-            a, b = project / f, tmp / f
-            if not a.is_file() or not b.is_file():
+            if f not in base or not (tmp / f).is_file():
                 continue
-            ab, bb = a.read_bytes(), b.read_bytes()
+            ab, bb = base[f], (tmp / f).read_bytes()
             eol = lambda x: 'CRLF' if b'\r\n' in x else 'LF'
             if ab == bb:
                 print(f'    {f:24s} same'); continue
@@ -310,26 +395,26 @@ def preview(project: Path, sets: list[tuple[str, object]], with_manuscript: bool
             print(f'    {f:24s} changed — ' + ' · '.join(note))
             if show_diff:
                 for l in difflib.unified_diff(at.replace('\r\n', '\n').split('\n'), bt.replace('\r\n', '\n').split('\n'),
-                                              f'original/{f}', f'copy/{f}', lineterm='', n=1):
+                                              f'baseline/{f}', f'copy/{f}', lineterm='', n=1):
                     print('        ' + l)
         return 0
     finally:
         if keep:
-            print(f'kept the temporary folder: {tmp}')
+            print(f'kept the temporary folder: {box}')
         else:
-            shutil.rmtree(tmp, ignore_errors=True)
+            remove_tree(box)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('projects', nargs='+')
-    ap.add_argument('--set', action='append', default=[], metavar='KEY=JSON')
-    ap.add_argument('--with-manuscript', action='store_true')
-    ap.add_argument('--focus')
-    ap.add_argument('--keep', action='store_true')
-    ap.add_argument('--diff', action='store_true')
-    ap.add_argument('--grammar', action='store_true')
-    ap.add_argument('--state-from', metavar='DIR')
+    ap = argparse.ArgumentParser(description='Run the canonical tools on a copy of a project to see what a release would change.')
+    ap.add_argument('projects', nargs='+', help='project folders to preview; they are only read')
+    ap.add_argument('--set', action='append', default=[], metavar='KEY=JSON', help="settings value for the copy's project.json")
+    ap.add_argument('--with-manuscript', action='store_true', help='copy the manuscript folder with its content and run check_numbers')
+    ap.add_argument('--focus', help='also run the focus diagnostics for this chapter, such as ch3')
+    ap.add_argument('--keep', action='store_true', help='keep the temporary folder and print its path')
+    ap.add_argument('--diff', action='store_true', help='print a unified diff of the changed files')
+    ap.add_argument('--grammar', action='store_true', help='also run the grammar_baseline scenarios on a copy of the manuscript')
+    ap.add_argument('--state-from', metavar='DIR', help="check the copy with a copy of another computer's sync state")
     a = ap.parse_args()
     sets = []
     for s in a.set:

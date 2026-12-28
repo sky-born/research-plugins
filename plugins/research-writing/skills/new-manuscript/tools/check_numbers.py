@@ -27,7 +27,7 @@ The numbering scheme is set by `kind` in `.manuscript/project.json`.
 Both `Figure 1` and `Fig. 1` are accepted (including `Figs. 1 and 2`).
 Whichever form the journal requires, only the manuscript text changes; this tool stays as it is.
 """
-import re, sys, os, collections
+import argparse, re, sys, os, collections
 
 def _utf8_console():
     """The default Windows console (cp949) cannot print characters such as '—' and dies mid-output.
@@ -46,8 +46,12 @@ _utf8_console()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _config import load as _load_cfg, FIG_TAB_WORDS, FIG_TAB_NUM_FLAT, FIG_TAB_NUM_CHAPTER  # noqa: E402
 
+_AP = argparse.ArgumentParser(description='Checks Figure, Table and reference numbers across the manuscript; changes no file.')
+_AP.add_argument('folder', nargs='?', help='manuscript folder (default: manuscript.source_dir in the settings)')
+_ARGS = _AP.parse_args()                        # before the settings are read
+
 _CFG = _load_cfg()
-HERE = sys.argv[1] if len(sys.argv) > 1 else _CFG.source_dir
+HERE = _ARGS.folder or _CFG.source_dir
 FILES = _CFG.chapters                           # set by .manuscript/project.json
 REFS_FILE = _CFG.references
 BUILD_SCRIPT = _CFG.build_script

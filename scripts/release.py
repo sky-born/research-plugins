@@ -738,7 +738,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     utf8_console()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Check, try out, version-bump and publish this marketplace.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
@@ -760,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(run=cmd_try)
 
     p = sub.add_parser("bump", help="raise a plugin's version and regenerate derived files")
-    p.add_argument("plugin")
+    p.add_argument("plugin", help="plugin name, as listed in marketplace.json")
     p.add_argument("part", help="patch, minor, major, or an explicit X.Y.Z")
     p.add_argument("--root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
     p.set_defaults(run=cmd_bump)

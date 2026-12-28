@@ -177,8 +177,9 @@ def resolve_apps(args: argparse.Namespace) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     utf8_console()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("install", "update", "status"))
+    parser = argparse.ArgumentParser(description="Register this marketplace and install or update its plugins on this computer.")
+    parser.add_argument("action", choices=("install", "update", "status"),
+                        help="install the plugins, update them, or show what is registered and installed")
     parser.add_argument("--app", choices=("auto", "claude", "codex", "all"), default="auto",
                         help="auto (default): every app found on this computer; all: both must be present")
     parser.add_argument("--dry-run", action="store_true", help="print the commands without running them")

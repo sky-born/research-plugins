@@ -251,6 +251,9 @@ def run(mode, data):
 
 
 def main(argv):
+    if len(argv) > 1 and argv[1] in ('-h', '--help'):
+        print('usage: guard_write.py [pre|post]   Claude Code hook; reads the tool call as JSON on standard input')
+        return 0
     mode = (argv[1] if len(argv) > 1 else 'pre').lower()
     if mode not in ('pre', 'post'):
         sys.stderr.write('guard_write: mode must be pre or post: %r\n' % mode)

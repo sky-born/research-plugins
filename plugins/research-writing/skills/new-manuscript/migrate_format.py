@@ -17,6 +17,7 @@ anchors — the one condition it removes), takes the write lock, keeps a drive s
 Exit — 0 nothing to do or done · 1 preview found changes · 2 project or settings error · 3 refused by an open sync ERROR ·
 4 lock not taken or a file changed — run again.
 """
+import argparse
 import io
 import os
 import re
@@ -180,10 +181,9 @@ def main(argv):
     if '--apply' in args:
         print('The rewrite runs through update_tools.py <project> --apply, which makes the tool copies current first.')
         return 2
-    if len(args) != 1 or args[0] in ('-h', '--help'):
-        print(__doc__)
-        return 2
-    project = os.path.abspath(args[0])
+    ap = argparse.ArgumentParser(description="Previews moving a project's tracker anchors to the English format; changes no file.")
+    ap.add_argument('project', help='project root')
+    project = os.path.abspath(ap.parse_args(args).project)
     if not os.path.isdir(project):
         print('No project folder: %s' % project)
         return 2

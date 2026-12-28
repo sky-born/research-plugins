@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description="Look for personal information in what this repository would publish.")
     ap.add_argument("--deny-list", help=f"file of personal terms, outside the repository (default: ${DENY_ENV})")
     ap.add_argument("--baseline", default="origin/main", help="commits after this ref are checked (default: origin/main)")
     a = ap.parse_args(argv)
