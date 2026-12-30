@@ -1,0 +1,12 @@
+{
+  "title": "Field terms — an example of a vocabulary leaf",
+  "section": null,
+  "use": "terms of the field",
+  "leaves": [
+    {
+      "leaf": "Shapes",
+      "kind": "vocabulary",
+      "seeds": ["rod-like", "plate-like", "equiaxed", "columnar"]
+    }
+  ]
+}

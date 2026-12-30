@@ -13,6 +13,9 @@ The library folder is **only read**. The index and the full-text cache are writt
     papertool.py search <term> [<term> ...]   full-text search (owned papers)
     papertool.py doctor                   health check (missing, duplicate, broken)
 
+    papertool.py phrases                  count 1–5 word phrases across the library; with seeds, build the phrasebook
+    papertool.py phrase-check "<phrase>"  how many papers use a phrase, with example sentences
+
     papertool.py scopus "<query>"          Scopus search (with abstracts) + match against owned papers. --all fetches every result
     papertool.py scopus-sift <file.json>   filter saved results with a regex (offline, no API call)
     papertool.py scopus-merge <file.json>  match saved Scopus results against owned papers (offline)
@@ -45,7 +48,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
 from lib import (config, extract, meta, tagging, render, resync as resync_mod,  # noqa: E402
-                 searching, decode, wordsplit, scopus as scopus_mod, oafetch, legacy, textio)
+                 searching, decode, wordsplit, scopus as scopus_mod, oafetch, legacy, textio,
+                 phrases as phrases_mod, phrasebook)
 from lib.textnorm import norm_text  # noqa: E402
 
 
@@ -328,7 +332,7 @@ def cmd_tags_auto(args):
     print(f"Draft tags: {len(preset['tags'])} → {out}\n")
     for k in preset["tags"]:
         print("  -", k)
-    print("\nEdit them by hand, move the file to presets/, and put its file name in the config's `preset`.")
+    print("\nEdit them by hand, save the file beside the config, and put its file name in the config's `preset`.")
     print("Then run `index` again to apply the tags.")
 
 
@@ -696,6 +700,87 @@ def cmd_doctor(args):
               "— check that its PDF opens.")
 
 
+def _phrase_setup(args, what):
+    """Config, paths, phrase settings, tag aliases and index rows — stops when there is no index to count from."""
+    cfg, P = _load(args)
+    s, warns = phrases_mod.settings(cfg)
+    aliases, more = tagging.tag_aliases(config.load_preset(cfg, ROOT))
+    rows = searching.load_rows(P)
+    if not rows:
+        sys.exit(f"The index is empty or missing ({P['json']}); stopping `{what}`. Run `index` first.")
+    _warn(warns + more)
+    return cfg, P, s, aliases, rows
+
+
+def _warn(lines):
+    for w in lines:
+        print("※ " + w, file=sys.stderr)
+
+
+def cmd_phrases(args):
+    cfg, P, s, aliases, rows = _phrase_setup(args, "phrases")
+    if args.limit:
+        s["out_dir"] = s["out_dir"].rstrip("/\\") + phrases_mod.TRIAL_SUFFIX
+        print(f"Trial run on {args.limit} papers: writing to {s['out_dir']}, not the real output folder.")
+    why = phrases_mod.refuse_out_dir(s, cfg, P, ROOT)
+    if why:
+        sys.exit(why)
+    only, seeds = args.only, s["seeds_dir"]
+    if seeds and not os.path.isdir(seeds):
+        sys.exit(f"Seed folder not found: {seeds} (`phrases.seeds` in {cfg['_path']}).")
+    if only in ("book", "digest") and not seeds:
+        sys.exit("No seed folder is set (`phrases.seeds` in the config), so there is no phrasebook to build.")
+    docs = None
+    if only in (None, "table", "book"):
+        docs, warns = phrases_mod.load_docs(rows, P, s, aliases)
+        _warn(warns)
+    if only in (None, "table"):
+        res = phrases_mod.build_table(docs, rows, s, limit=args.limit)
+        print("\n".join(res["lines"]))
+    if only in (None, "book") and seeds:
+        jobs = args.jobs or max(1, (os.cpu_count() or 2) - 1)
+        _warn(phrasebook.build_book(docs, s, jobs=jobs, limit=args.limit))
+    if only in (None, "digest") and seeds:
+        _warn(phrasebook.build_digest(s))
+    if only is None and not seeds:
+        print("No seed folder is set (`phrases.seeds` in the config): the table only. Seeds add the phrasebook and its digest.")
+    print(f"→ {s['out_dir']}")
+
+
+def cmd_phrase_check(args):
+    cfg, P, s, aliases, rows = _phrase_setup(args, "phrase-check")
+    con, meta = phrases_mod.open_table(s)
+    if con is None:
+        if args.table_only:
+            sys.exit(f"No phrase table in {s['out_dir']}. Build it with `phrases`.")
+        print("※ No phrase table yet (`phrases` builds it) — counting in the full text only.", file=sys.stderr)
+    else:
+        _warn(phrases_mod.stale_notes(meta, s))
+        _warn([w for w in [phrases_mod.rebuild_hint(meta, rows, s)] if w])
+    pick, scope = None, ""
+    if not args.table_only:
+        docs, warns = phrases_mod.load_docs(rows, P, s, aliases)
+        _warn(warns)
+        pick = [d for d in docs if d["_text"] and (args.scope == "library" or d["included"])]
+        scope = "every cached paper, %d" % len(pick) if args.scope == "library" else "corpus of %d papers" % len(pick)
+    for phrase in args.phrases:
+        print(f'"{phrase}"')
+        if con is not None:
+            key, row = phrases_mod.table_row(con, phrase)
+            print("  table: " + (phrases_mod.format_row(row) if row else
+                                 f"no row for `{key}` — in fewer than {meta.get('min_df', '?')} papers")
+                  + f" (as of {(meta.get('generated') or '?')[:10]})")
+        if pick is None:
+            continue
+        df, cnt, examples = phrases_mod.count_live(phrase, pick, args.n)
+        print(f"  now  : {df} papers, {cnt} occurrences ({scope})"
+              + ("" if df else " — not used in these papers: do not use it, and add it to the avoid list"))
+        for ex in examples:
+            print("  e.g. : " + ex)
+    if con is not None:
+        con.close()
+
+
 # ------------------------------------------------------------------ main
 
 def _oa_args(p):
@@ -802,6 +887,22 @@ def main():
 
     p = sub.add_parser("doctor", help="health check: missing, duplicate and broken entries")
     p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("phrases", help="count 1–5 word phrases across the library (the table needs numpy)")
+    p.add_argument("--only", choices=["table", "book", "digest"],
+                   help="one step only: table=phrase table / book=phrasebook from the seeds / digest=its digest")
+    p.add_argument("--limit", type=int, help="trial run on the first N papers, written to a folder of its own")
+    p.add_argument("--jobs", type=int, help="worker processes for the phrasebook (default: all cores but one)")
+    p.set_defaults(fn=cmd_phrases)
+
+    p = sub.add_parser("phrase-check", help="how many papers use a phrase, with example sentences")
+    p.add_argument("phrases", nargs="+", help="phrases to check, each quoted")
+    p.add_argument("-n", type=int, default=3, help="example sentences per phrase (default 3)")
+    p.add_argument("--scope", choices=["corpus", "library"], default="corpus",
+                   help="corpus=papers the phrase table counts (default) / library=every cached paper")
+    p.add_argument("--table-only", dest="table_only", action="store_true",
+                   help="read the phrase table only, without scanning the full text")
+    p.set_defaults(fn=cmd_phrase_check)
 
     args = ap.parse_args()
     if not args.cmd:

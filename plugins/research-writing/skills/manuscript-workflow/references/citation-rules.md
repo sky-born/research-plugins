@@ -7,7 +7,7 @@
   Do not attach the original to a theory that textbooks list as a standard entry and that papers in the field use by name without a citation — it is the same as writing `F = ma` without citing Newton's original.
   **The test is the use** — where the text verifies, disputes or questions the assumptions of the theory, the original is needed; where it only takes up an established tool, it is not.
   **Calculation software works the same way** — when the text states the version and database, no separate citation is added.
-  Example: `CALPHAD software (Thermo-Calc; 2017b, TCSLD3 v3.2)`.
+  Example: `thermodynamic calculation software (<product>; <version>, <database> <version>)`.
   Only where the original is needed, a textbook may accompany the original but cannot replace it.
 - Mark a source that is safe only as a contrast or a qualitative analogy as such, and state the mismatch in conditions.
 - While writing, mark a citation as `[number + first author (+ part of the title)]`. Example: `[29 Wang "Intermixing of..."]`.

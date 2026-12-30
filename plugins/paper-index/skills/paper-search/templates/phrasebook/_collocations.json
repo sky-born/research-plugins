@@ -1,0 +1,7 @@
+{
+  "subjects": {
+    "layer": "layers?",
+    "strength": "(?:shear|tensile|bond) strengths?"
+  },
+  "verbs": ["grew", "grows", "formed", "forms", "increased", "increases", "decreased", "decreases", "was", "were", "is", "are"]
+}

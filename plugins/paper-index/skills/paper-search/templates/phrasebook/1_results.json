@@ -1,0 +1,27 @@
+{
+  "title": "Results — how findings are reported",
+  "section": "res",
+  "use": "Results prose",
+  "note": "A small example. Write your own seeds, 10–30 per leaf, and let the tool count them.",
+  "digest_bytes": 4096,
+  "leaves": [
+    {
+      "leaf": "Referring to a figure or table",
+      "seeds": [
+        "as shown in {fig|figure|table} #",
+        "{is|are} shown in {fig|figure|table} #",
+        "{fig|figure} # shows",
+        "table # {lists|summarizes|gives}"
+      ]
+    },
+    {
+      "leaf": "Reporting a change",
+      "seeds": [
+        "increased with {increasing|the}",
+        "decreased from # to #",
+        "remained {constant|unchanged}",
+        "no {significant|obvious} {change|difference}"
+      ]
+    }
+  ]
+}

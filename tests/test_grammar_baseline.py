@@ -39,8 +39,8 @@ def helper():
 TABLES = {
     'T1_1': lambda: data_table(
         [['Item', 'Value']],
-        [['Reflow', 'Reflowed on a hot plate for one minute'],
-         ['Aging', 'Not applied']],
+        [['Mixing', 'Stirred in a glass beaker for one minute'],
+         ['Drying', 'Not applied']],
         [1000, 2000]),
 }
 
@@ -104,9 +104,9 @@ AVOID = """# Avoid list — test
 """
 J_INTRO = """@H1 Introduction
 
-Solder joints in the sample package are introduced with a short and plain sentence here.
+Sample coatings on the test panel are introduced with a short and plain sentence here.
 
-The second introduction paragraph motivates the comparison between the two surface finishes.
+The second introduction paragraph motivates a comparison of the two coating routes.
 
 @NOTE a journal note.
 """
@@ -114,11 +114,11 @@ J_RESULTS = """@H1 Results and discussion
 
 @H2 3.1 Microstructure
 
-The microstructure paragraph describes the phases that formed after reflow in the joints.
+The microstructure paragraph describes the grains that formed after drying in the coatings.
 
-@TAB T1 | Table 1. Composition of the phases measured at the interface of the joints.
+@TAB T1 | Table 1. Grain compositions recorded for the two coating routes in turn.
 
-The results paragraph compares the thickness of the layer after each aging time in turn.
+The results paragraph compares the thickness of the layer after each drying time in turn.
 """
 J_ABSTRACT = """@TITLE A sample journal title for the baseline tool test
 

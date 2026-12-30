@@ -17,6 +17,9 @@ Read as aliases, never rewritten:
     LEGACY_OA_STAGING       OA staging folder (now config.DEFAULT["oa_staging"]) — used when the config sets none
                             and only this folder exists
     LEGACY_LAUNCHER_PREFIX  name prefix of the launcher files versions 0.9 and earlier left in the index folder
+    LEGACY_FLAG_LEVELS      levels in the flags file of a phrasebook seed folder (now phrasebook.LEVELS)
+    LEGACY_FLAGS_FILE       name of that flags file (now phrasebook.FLAGS_FILE) — read when the new name is absent
+    LEGACY_COLLOCATIONS_FILE  name of the verb-collocation file of a seed folder (now phrasebook.COLLOCATIONS_FILE)
 Kept as written in Scopus result files under `_scopus/`; no code compares them, so they are on record only
 (tests check their old-format fixtures against them):
     LEGACY_MATCH_BY, LEGACY_OA_NOTES, LEGACY_QUERY   — templates; `{name}` marks a variable part
@@ -55,6 +58,9 @@ LEGACY_ENCODING_WORD = "인코딩"                          # "encoding"
 LEGACY_ARCHIVE_DIR = "_실행완료"                          # "_run done"
 LEGACY_OA_STAGING = "_수신"                              # "_received"
 LEGACY_LAUNCHER_PREFIX = "Scopus검색_"                   # "Scopus search_"
+LEGACY_FLAG_LEVELS = {"금지": "avoid", "주의": "caution"}  # "forbidden", "caution"
+LEGACY_FLAGS_FILE = "_금지.json"                         # "_forbidden.json"
+LEGACY_COLLOCATIONS_FILE = "_연어.json"                  # "_collocations.json"
 
 LEGACY_MATCH_BY = {
     "DOI 일치": "DOI match",                             # "DOI match"

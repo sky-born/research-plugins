@@ -1,0 +1,39 @@
+{
+  "name": "example",
+  "description": "Example preset that shows the format: six tags for a library on lead-free solder joints. Write your own for your field, or draft one with `tags-auto`, and keep it beside your config.",
+  "tags": {
+    "Lead-free solder alloys": [
+      "lead[- ]free solder",
+      "Sn[\\s\\-–]?Ag[\\s\\-–]?Cu",
+      "\\bSAC\\d{3}\\b"
+    ],
+    "Intermetallic compounds": [
+      "intermetallic",
+      "\\bIMCs?\\b",
+      "Cu6Sn5",
+      "Ni3Sn4"
+    ],
+    "Mechanical testing": [
+      "shear (test|strength)",
+      "tensile (test|strength)",
+      "nanoindentation"
+    ],
+    "Thermal aging and cycling": [
+      "isothermal aging",
+      "thermal aging",
+      "thermal cycling"
+    ],
+    "Electromigration": [
+      "electromigration",
+      "current stressing"
+    ],
+    "Phase diagrams and solidification": [
+      "phase diagram",
+      "CALPHAD",
+      "solidification"
+    ]
+  },
+  "renamed": {
+    "IMC": "Intermetallic compounds"
+  }
+}

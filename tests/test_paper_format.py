@@ -49,7 +49,7 @@ def module_constants(path):
 legacy, tagging, meta, config, oafetch = (lib_module(n) for n in ("legacy", "tagging", "meta", "config", "oafetch"))
 PT = module_constants(SKILL / "papertool.py")
 NOTE_BROKEN, NOTE_FAIL = PT["NOTE_BROKEN"], PT["NOTE_FAIL"]
-PRESET = json.loads((SKILL / "presets" / "solder-thesis.json").read_text(encoding="utf-8"))
+SHIPPED = json.loads((SKILL / "presets" / "example.json").read_text(encoding="utf-8"))
 
 # The old on-disk format, spelled out here rather than taken from lib/legacy.py so each side checks the other.
 OLD_UNTAGGED = "기타(미분류)"
@@ -64,6 +64,9 @@ OLD_NATURE = "Nature 계열"
 HAND_NOTE = "DOI 는 원문 표지에서 손으로 넣었습니다."
 HAND_TAG = "내 태그"
 KOREAN_TITLE = "솔더 접합부 연구"
+# A user's preset whose tags once had Korean names.
+PRESET = {"name": "fixture", "tags": {"Sn-Bi-In ternary": ["Sn-Bi-In"], "Reflow · process": ["reflow process"]},
+          "renamed": {OLD_TERNARY: "Sn-Bi-In ternary", OLD_REFLOW: "Reflow · process"}}
 
 
 class AliasTableTests(unittest.TestCase):
@@ -80,12 +83,11 @@ class AliasTableTests(unittest.TestCase):
         self.assertEqual([OLD_BROKEN, OLD_FAIL], list(legacy.LEGACY_NOTES))
         self.assertIn(OLD_SPRINGER, legacy.LEGACY_JOURNALS)
         self.assertIn(OLD_NATURE, legacy.LEGACY_JOURNALS)
-        self.assertEqual("Sn-Bi-In ternary", PRESET["renamed"][OLD_TERNARY])
 
     def test_written_values_are_english(self):
         written = ([name for _, name in meta.DOI_PUB] + [tagging.UNTAGGED, NOTE_BROKEN, NOTE_FAIL, oafetch.TEXT_ONLY_NOTE,
-                   PRESET["name"], PRESET["description"], tagging.auto_preset(["solder joint " * 9] * 5)["description"]]
-                   + list(PRESET["tags"]))
+                   SHIPPED["name"], SHIPPED["description"], tagging.auto_preset(["solder joint " * 9] * 5)["description"]]
+                   + list(SHIPPED["tags"]) + list(SHIPPED["renamed"]) + list(SHIPPED["renamed"].values()))
         for table in (legacy.LEGACY_TAGS, legacy.LEGACY_NOTES, legacy.LEGACY_JOURNALS, legacy.LEGACY_MATCH_BY,
                       legacy.LEGACY_OA_NOTES, legacy.LEGACY_QUERY):
             written += list(table.values())
@@ -115,11 +117,13 @@ class AliasTableTests(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_shipped_preset_renames_cleanly(self):
-        aliases, warnings = tagging.tag_aliases(PRESET)
+        aliases, warnings = tagging.tag_aliases(SHIPPED)
         self.assertEqual([], warnings)
-        self.assertFalse(set(PRESET["renamed"]) & set(PRESET["tags"]))
-        self.assertLessEqual(set(PRESET["renamed"].values()), set(PRESET["tags"]))
+        self.assertTrue(SHIPPED["renamed"])
+        self.assertFalse(set(SHIPPED["renamed"]) & set(SHIPPED["tags"]))
+        self.assertLessEqual(set(SHIPPED["renamed"].values()), set(SHIPPED["tags"]))
         self.assertEqual(tagging.UNTAGGED, aliases[OLD_UNTAGGED])
+        self.assertEqual(len(SHIPPED["tags"]), len(tagging.compile_preset(SHIPPED)))
 
 
 class TagAliasTests(unittest.TestCase):
@@ -169,11 +173,12 @@ class CliCase(unittest.TestCase):
         self.library.mkdir()
         (self.index / "_fulltext").mkdir(parents=True)
         self.config = self.base / "paperindex.config.json"
-        self.write_config(preset="solder-thesis")
+        (self.base / "preset.json").write_text(json.dumps(PRESET, ensure_ascii=False), encoding="utf-8")
+        self.write_config()
 
     def write_config(self, **extra):
-        self.config.write_text(json.dumps(dict({"library": str(self.library), "index_dir": str(self.index)}, **extra)),
-                               encoding="utf-8")
+        base = {"library": str(self.library), "index_dir": str(self.index), "preset": "preset.json"}
+        self.config.write_text(json.dumps(dict(base, **extra)), encoding="utf-8")
 
     def row(self, rel, cache="interfacial solder reliability. " * 20, pdf=b"fixture source", **fields):
         (self.library / rel).write_bytes(pdf)
@@ -292,6 +297,44 @@ class ReindexMigrationTests(CliCase):
         self.assertEqual(["x.pdf"], self.listed(self.papertool("search", "--tag", "interface stud")))
 
 
+class PresetLookupTests(CliCase):
+    def test_bundled_example_by_bare_name(self):
+        self.write_config(preset="example")
+        self.write_index([self.row("a.pdf", tags=["IMC"]), self.row("b.pdf")])
+        self.assertEqual(["a.pdf"], self.listed(self.papertool("search", "--tag", "intermetallic")))
+
+    def test_name_without_json_beside_the_config(self):
+        self.write_config(preset="preset")
+        self.write_index([self.row("a.pdf", tags=[OLD_TERNARY]), self.row("b.pdf")])
+        self.assertEqual(["a.pdf"], self.listed(self.papertool("search", "--tag", "ternary")))
+
+    def test_draft_in_the_index_folder_by_name(self):
+        (self.index / "tags.auto.json").write_text(json.dumps({"tags": {"Drafted": ["x"]}, "renamed": {"Old draft": "Drafted"}}),
+                                                   encoding="utf-8")
+        self.write_config(preset="tags.auto.json")
+        self.write_index([self.row("a.pdf", tags=["Old draft"]), self.row("b.pdf")])
+        self.assertEqual(["a.pdf"], self.listed(self.papertool("search", "--tag", "drafted")))
+
+    def test_named_preset_that_is_missing_stops(self):
+        self.write_index([self.row("a.pdf")])
+        before = self.json_path.read_bytes()
+        (self.index / "tags.auto.json").write_text(json.dumps({"tags": {"Drafted": ["x"]}}), encoding="utf-8")   # not the one named
+        self.write_config(preset="no-such-preset.json")
+        for command in (["reindex"], ["search", "--tag", "reflow"]):
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(SKILL / "papertool.py"),
+                                     "--config", str(self.config), *command],
+                                    cwd=self.base, text=True, encoding="utf-8", capture_output=True)
+            self.assertNotEqual(0, result.returncode, command)
+            self.assertIn("no-such-preset.json", result.stderr, command)
+            self.assertNotIn("Traceback", result.stderr, command)
+        self.assertEqual(before, self.json_path.read_bytes())
+
+    def test_no_preset_named_is_not_an_error(self):
+        self.write_config(preset="")
+        self.write_index([self.row("a.pdf")])
+        self.assertEqual(["a.pdf"], self.listed(self.papertool("search", "--tag", "reflow")))
+
+
 class RepairTests(CliCase):
     def test_repair_finds_encoding_notes_in_either_spelling(self):
         # Each fixture "PDF" is a Python script that prints well-formed English, which the stand-in extractor runs,
@@ -404,7 +447,7 @@ class RenameCacheTests(CliCase):
 
     def setUp(self):
         super().setUp()
-        self.write_config(preset="solder-thesis", pdftotext=stand_in_extractor(self.base))
+        self.write_config(pdftotext=stand_in_extractor(self.base))
 
     def cache(self, name):
         return (self.index / "_fulltext" / name).read_text(encoding="utf-8")
@@ -509,7 +552,7 @@ class RenameCacheTests(CliCase):
         self.assertIn("1 PDFs could not be extracted", out)
         self.assertIn("broken.pdf", out)
         self.assertNotIn("pdftotext not found", out)
-        self.write_config(preset="solder-thesis", pdftotext=str(self.base / "no-such-extractor"))
+        self.write_config(pdftotext=str(self.base / "no-such-extractor"))
         (self.library / "new.pdf").write_bytes(STAND_IN)
         out = self.papertool("reindex")
         self.assertIn("pdftotext not found", out)
@@ -523,7 +566,7 @@ class UnicodeNameTests(CliCase):
 
     def setUp(self):
         super().setUp()
-        self.write_config(preset="solder-thesis", pdftotext=stand_in_extractor(self.base))
+        self.write_config(pdftotext=stand_in_extractor(self.base))
         rel = self.DIR + "/" + self.PDF
         (self.library / self.DIR).mkdir()
         (self.library / self.DIR / nfd(self.PDF)).write_bytes(STAND_IN)

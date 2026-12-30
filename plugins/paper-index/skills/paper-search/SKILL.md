@@ -1,6 +1,6 @@
 ---
 name: paper-search
-description: Indexes a PDF literature library and searches its full text. Searches the owned papers, Scopus and the web together and labels each result by where it came from ([Owned] · [Scopus · OA fetched] · [Scopus] · [Web]). Use for requests such as "find papers on this", "check whether there is evidence for this", "search the literature", "update the index", "I added new PDFs" or "the file names changed".
+description: Indexes a PDF literature library and searches its full text. Searches the owned papers, Scopus and the web together and labels each result by where it came from ([Owned] · [Scopus · OA fetched] · [Scopus] · [Web]). Use for requests such as "find papers on this", "check whether there is evidence for this", "search the literature", "update the index", "I added new PDFs" or "the file names changed". Also counts how many papers use an expression (phrase table, phrasebook) — "is this expression used in the literature".
 ---
 
 # paper-search — literature search and indexing
@@ -58,6 +58,8 @@ already answers "is it common?". If usage examples are wanted, look at 2–3 rep
 **Paper counts answer only usage.** For "Is this expression correct?" or "Does it sound natural?", show usage examples but judge the grammar separately —
 the principle is in `research-writing` `style-guide.md` "Usage".
 **Pulling out the text of every paper here answers a question nobody asked.**
+**When the library has a phrase table (F-1), check an expression with `phrase-check` instead** — it takes the phrase as words
+(spaces and hyphens alike, inflected endings included), counts it in the corpus the table defines and shows example sentences.
 
 ### Focused search — the default
 
@@ -331,14 +333,14 @@ Without a tag preset, the tags are empty. Make one like this.
 python -X utf8 "<tool>/papertool.py" tags-auto --top 20   # draft from the corpus
 ```
 
-Refine the draft with the user, save it as `presets/<field>.json`, put it in the config's `preset`, then
-run `index` again. **Do not adopt automatically generated tags as they are** — journal names and common
+Refine the draft with the user, save it beside the config file (not in the plugin folder, which an update replaces), put its file name
+in the config's `preset`, then run `index` again. A `preset` name that is not found stops the command. **Do not adopt automatically generated tags as they are** — journal names and common
 expressions slip in. Always show them to the user and get confirmation.
 
 **To rename a tag later, keep the old name in the preset's `renamed`** (`"renamed": {"<old name>": "<new name>"}`, format in
 `lib/tagging.py`). The next `reindex` rewrites the old name in the existing entries, and `search --tag` accepts either name.
-The bundled `solder-thesis.json` lists its earlier Korean tag names there. A tag's regex list may also hold Korean words (such as `도금`, "plating")
-so that it matches Korean-language titles.
+The bundled `presets/example.json` shows one renamed tag. A tag's regex list may also hold words of another language (such as Korean `도금`, "plating")
+so that it matches titles in that language.
 
 ## C. When new PDFs are added
 
@@ -403,6 +405,32 @@ The restored text is for searching. Some documents are not fully restored; check
 To match a manuscript's citations against the index, copy `templates/citation-check/` into the project and
 edit the citation regexes in `citecheck.config.json` to fit that project's format.
 Citation formats differ by project, so **do not choose one yourself; confirm it with the user**.
+
+## F-1. Expressions — phrase table and phrasebook
+
+For writing with the expressions the held literature actually uses. Config keys, file formats and limits are in
+[Phrase table and phrasebook](references/phrasebook.md).
+
+```bash
+python -X utf8 "<tool>/papertool.py" phrases                         # the table; with a seed folder, also the phrasebook and its digest
+python -X utf8 "<tool>/papertool.py" phrases --only digest            # one step: table, book or digest
+python -X utf8 "<tool>/papertool.py" phrase-check "differs markedly" "in contrast to"
+```
+
+- **Build it when the user asks, and after the `phrases` settings or the seeds changed — not because papers were added.**
+  `phrase-check` always counts in the current full text, and a table some papers behind still serves. Once the library has changed
+  a lot it prints one line suggesting a rebuild, at most once a month: pass it on and leave the decision to the user.
+  Output goes to `_phrases/` under the index folder, never into the library or the plugin.
+- **The table needs numpy** — the one optional package of this skill. Without it `phrases` stops and prints the install command;
+  `phrase-check` still counts in the full text, and `--only book` and `--only digest` still run. Install a package only with the user's consent.
+- **Which papers count is the `phrases` block of the config** (tags to leave out, core tags).
+  With no block the whole library counts, and the tool says so. Propose the block; do not choose the tags yourself.
+- **While writing** — read only the digest file for the section at hand (`_phrases/digest/README.md` lists them), and check an
+  expression the digest does not have with `phrase-check`. With 0–1 papers, or when the examples show another meaning, do not use it
+  and record it in the project's avoid list (`research-writing` `style-guide.md` "Usage").
+- **A count is evidence of use only** — not of meaning and not of grammar. Read the examples; never copy one into a manuscript.
+- **Seeds are the user's judgement.** Draft them (10–30 per leaf) when asked and let the tool count. Move a row of
+  `candidates.md` into the seeds only with the user's agreement. Generated files are never edited by hand.
 
 ---
 

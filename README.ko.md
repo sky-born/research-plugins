@@ -25,7 +25,7 @@ AI 코딩 도구(Claude Code · Codex)를 활용해 개발합니다.
 | `research-writing` | `manuscript` | 원고 작업 세션의 진입점 — 열린 폴더가 어떤 원고 프로젝트인지 판정 | `/research-writing:manuscript` |
 | | `manuscript-workflow` | 집필 공통 규칙 — 문체 · 근거 등급 · 인용 · 수정안 프로토콜 · 미결 추적 | `/research-writing:manuscript-workflow` |
 | | `new-manuscript` | 새 원고 프로젝트를 도구 · 설정 · 추적 파일까지 한 번에 생성 | `/research-writing:new-manuscript` |
-| `paper-index` | `paper-search` | PDF 문헌 인덱싱 · 전문 검색 · Scopus 결과와 보유 문헌 대조 | `/paper-index:paper-search` |
+| `paper-index` | `paper-search` | PDF 문헌 인덱싱 · 전문 검색 · Scopus 결과와 보유 문헌 대조 · 문헌이 쓰는 표현 세기 | `/paper-index:paper-search` |
 
 Codex 에서는 스킬 선택기에 보이는 같은 이름의 스킬을 고릅니다.
 스킬 본문과 도구, 도구가 프로젝트에 만드는 모든 파일은 영어입니다. research-writing 0.14 이전에 만든 프로젝트의 한국어 표기도 도구가 계속 읽습니다.

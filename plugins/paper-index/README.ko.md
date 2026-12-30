@@ -27,7 +27,7 @@ Claude Code 2.1.275 이상에서는 이 한 줄로 마켓플레이스 등록과 
 그 아래 판과 Codex, 여러 컴퓨터의 갱신은 저장소 루트의 [README](../../README.md)를 따릅니다.
 Claude Code·Codex가 같은 `skills/paper-search/` 원본을 사용합니다. 스킬과 도구를 각각 복사해 따로 관리하지 않습니다.
 
-파이썬 3와 `pdftotext`(poppler-utils, 또는 Git for Windows 에 딸린 xpdf 판 — 전문 캐시를 만들 때 도구가 어느 쪽에든 UTF-8 출력을 요청합니다)만 있으면 됩니다. 별도 파이썬 패키지를 쓰지 않습니다.
+파이썬 3와 `pdftotext`(poppler-utils, 또는 Git for Windows 에 딸린 xpdf 판 — 전문 캐시를 만들 때 도구가 어느 쪽에든 UTF-8 출력을 요청합니다)만 있으면 됩니다. 별도 파이썬 패키지는 필요 없습니다. 예외는 하나로, 표현 빈도표를 만드는 `phrases` 가 numpy 를 씁니다 — [표현 빈도표와 표현집](#표현-빈도표와-표현집-선택) 참고.
 이 문서의 `python3`은 예시입니다. 현재 환경에서 확인한 `python`·`python3`·`py -3` 또는 앱이
 제공한 Python 경로로 바꿉니다. Windows에서는 `-X utf8`을 붙이고 경로를 인용합니다.
 실행 도구 위치는 앱이 등록한 `paper-search/SKILL.md`의 디렉토리를 기준으로 찾습니다.
@@ -76,6 +76,8 @@ python3 <도구경로>/papertool.py search "keyword"
 | `scopus-sift <파일>` | 저장된 Scopus 결과를 정규식으로 거르기 (오프라인, API 호출 없음) |
 | `oa-fetch <파일>` | 저장된 Scopus 결과의 **미보유 오픈액세스** 논문을 임시 폴더(`_oa_inbox`)에 받고 전문 텍스트 생성. `scopus`·`scopus-merge` 에 `--fetch-oa` 로 이어 붙일 수도 있습니다. 라이브러리에는 쓰지 않습니다 |
 | `scopus-tidy` | 0.9 이하 판이 인덱스 폴더에 만든 실행 파일을 `_scopus/_done/` 으로 정리 |
+| `phrases` | 라이브러리의 1–5 단어 표현을 모두 세어 표로 만듦. 시드 폴더가 있으면 표현집과 요약본도 만듦. **표를 만들 때 numpy 가 필요함** |
+| `phrase-check "<표현>" ...` | 그 표현을 몇 편이 쓰는지와 예문 |
 
 검색 옵션: `--or` (OR 검색) · `--tag ENIG` · `--year 2019-2026` · `-n 5` (스니펫 수) · `-c 200` (문맥 길이).
 검색어는 정규식이며 대소문자를 무시합니다. 전문 · 검색어 · 색인 제목은 대조 전에 글자 정규화(PDF 합자 `ﬂ` → `fl` · `µ` → `μ` · `℃` → `°C`,
@@ -110,7 +112,7 @@ python3 <도구경로>/papertool.py search "keyword"
     "/mnt/papers"
   ],
   "index_dir": ".",                 // '.' 이면 이 파일이 있는 폴더
-  "preset": "solder-thesis.json",   // presets/ 에서 찾습니다. 비우면 태그 없음
+  "preset": "mydomain.json",        // 이 파일 옆에 둔 프리셋 파일 이름이나 경로. 비우면 태그 없음
   "min_tag_score": 4,               // 태그 부여 임계값
   "max_tags": 5,
   "oa_staging": "_oa_inbox",            // --fetch-oa 가 OA PDF 를 받아 두는 임시 폴더 (index_dir 기준). 라이브러리 아님
@@ -119,6 +121,11 @@ python3 <도구경로>/papertool.py search "keyword"
     "page_size": 25,                // --all 의 페이지 크기. 키가 큰 페이지를 받을 때만 올립니다 (최대 200)
     "view": null,                   // 기본: COMPLETE 를 시도하고 거부되면 STANDARD (--view 가 덮어씀)
     "sort": null                    // Scopus 정렬 값 (--sort 가 덮어씀)
+  },
+  "phrases": {                      // 선택 — 표현 빈도표의 말뭉치. 없으면 라이브러리 전체를 셈
+    "exclude_tags": ["Off-topic"],  // 이 태그가 붙은 논문은 뺌
+    "core_tags": ["My topic"],      // 따로 한 열로 세고 예문에서 먼저 보임
+    "seeds": "phrase_seeds"         // 표현집의 시드 폴더(이 파일 기준). 표만 만들려면 뺌
   }
 }
 ```
@@ -130,15 +137,15 @@ python3 <도구경로>/papertool.py search "keyword"
 
 태그는 검색을 좁히는 축입니다. 두 가지 방법을 함께 씁니다.
 
-1. **프리셋** (`presets/*.json`) — 분야 지식을 넣어 손으로 짠 규칙. 개념 단위로 묶여 정확합니다.
-   `presets/solder-thesis.json` 이 예시입니다 (저온 솔더·계면반응·전자패키징, 20개 태그).
+1. **프리셋** — 분야 지식을 넣어 손으로 짠 규칙. 설정 파일 옆에 둔 JSON 파일입니다. 개념 단위로 묶여 정확합니다.
+   스킬 폴더의 `presets/example.json` 이 형식을 보이는 예시입니다 (무연 솔더 접합부 문헌용 태그 6개).
 2. **자동 생성** (`tags-auto`) — 라이브러리 전문에서 문서빈도가 높은 전문용어를 뽑아 초안을 만듭니다.
 
 새 분야에서는 **자동 생성으로 초안을 뽑고 손본 뒤 프리셋으로 저장**하는 흐름을 권합니다.
 
 ```bash
 papertool.py tags-auto --top 20        # index/tags.auto.json 생성
-#  → 손으로 다듬어 presets/mydomain.json 으로 저장
+#  → 손으로 다듬어 설정 파일 옆에 mydomain.json 으로 저장
 #  → config 의 preset 을 "mydomain.json" 으로 바꾸고 index 재실행
 ```
 
@@ -249,6 +256,26 @@ COMPLETE 25 · STANDARD 200 이지만, 등급에 따라 STANDARD 도 25 를 넘�
 `page_size` 는 키가 큰 페이지를 받는 것을 확인한 뒤에만 올립니다. 전체를 받으려면 `--all`
 (5,000건까지 — 넘으면 연도 분할), 일부만 넘기려면 `--start` 를 씁니다.
 
+## 표현 빈도표와 표현집 (선택)
+
+가진 문헌이 실제로 쓰는 표현으로 글을 쓰기 위한 기능입니다. `phrases` 는 전문 캐시의 1–5 단어 표현을 한 번에 모두 세고(몇 편에서, 몇 번,
+어느 절에서, 어느 해 무렵), `phrase-check` 는 글을 쓰는 중에 표현 하나를 확인해 줍니다.
+
+```bash
+python3 <tool path>/papertool.py phrases
+python3 <tool path>/papertool.py phrase-check "differs markedly" "in contrast to"
+```
+
+- **numpy** — 패키지가 필요한 단계는 표를 만드는 것 하나입니다: `python3 -m pip install numpy`. 없으면 `phrases` 가 멈추고 그렇게 알려 주며,
+  `phrase-check` 는 전문에서 그대로 세고 표현집 단계(`--only book`, `--only digest`)도 그대로 돕니다.
+- **말뭉치**는 설정의 `phrases` 블록으로 정합니다: 뺄 태그와 핵심 태그. 짧은 글과 영어가 아닌 글은 자동으로 빠지고
+  참고문헌 목록은 잘라냅니다. 출력은 인덱스 폴더 아래 `_phrases/` 에 놓입니다.
+- **표현집**에는 시드가 필요합니다. 절과 쓰임새별로 직접(또는 요청해서 에이전트가) 적은 표현이고, 수는 도구가 셉니다.
+  `templates/phrasebook/` 에 작은 예시가 있습니다. 요약본은 에이전트가 문장을 쓸 때 읽는 짧은 판입니다.
+- **편 수는 쓰임만 보여 줍니다. 뜻이나 문법은 보여 주지 않습니다.** 그래서 `phrase-check` 가 예문을 함께 내며, 예문은 원고에 옮기지 않습니다.
+
+설정 키, 파일 형식, 한계: [표현 빈도표와 표현집](skills/paper-search/references/phrasebook.md).
+
 ## 인용 대조 (선택)
 
 `templates/citation-check/` 에 원고의 인용 표기를 인덱스와 대조하는 템플릿이 있습니다.
@@ -269,8 +296,9 @@ COMPLETE 25 · STANDARD 200 이지만, 등급에 따라 STANDARD 도 25 를 넘�
 skills/paper-search/
   papertool.py                 CLI 엔트리
   verify_index.py              원본 snapshot·인덱스 검증 (원본/인덱스 읽기 전용)
-  lib/                         config · extract · meta · tagging · decode · wordsplit · render · resync · searching · scopus · oafetch
-  presets/solder-thesis.json   저온 솔더·계면반응 분야 프리셋
+  lib/                         config · extract · meta · tagging · decode · wordsplit · render · resync · searching · scopus · oafetch · phrases · phrasebook
+  presets/example.json         형식을 보이는 예시 프리셋
   templates/citation-check/    원고 인용 대조 템플릿
+  templates/phrasebook/        표현집 시드 폴더 예시
   SKILL.md                     에이전트용 사용 지침 (플러그인으로 배포됨)
 ```

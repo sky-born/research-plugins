@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Topic tagging — a preset (hand-made rules) by default, otherwise generated from the corpus.
 
-Preset format (presets/*.json):
+Preset format (a JSON file kept beside the config; presets/example.json shows one):
 
     {
-      "name": "solder-thesis",
+      "name": "example",
       "description": "...",
       "tags": {
         "tag name": ["regex1", "regex2", ...],

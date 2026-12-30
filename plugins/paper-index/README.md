@@ -27,7 +27,7 @@ With Claude Code 2.1.275 or later, this one line registers the marketplace and i
 For older versions, Codex, and updates on several computers, follow the [README](../../README.md) at the repository root.
 Claude Code and Codex use the same `skills/paper-search/` source. Do not copy the skill and the tools and maintain them separately.
 
-You need only Python 3 and `pdftotext` (poppler-utils, or the xpdf one that Git for Windows ships — the tools ask either for UTF-8 output when they fill the full-text cache). No extra Python packages are used.
+You need only Python 3 and `pdftotext` (poppler-utils, or the xpdf one that Git for Windows ships — the tools ask either for UTF-8 output when they fill the full-text cache). No extra Python packages are needed, with one exception: building the phrase table (`phrases`) uses numpy — see [Phrase table and phrasebook](#phrase-table-and-phrasebook-optional).
 `python3` in this document is an example. Replace it with the `python`, `python3` or `py -3` you confirmed
 in the current environment, or with the Python path the app provides. On Windows, add `-X utf8` and quote paths.
 Find the tools relative to the directory of `paper-search/SKILL.md` that the app registered.
@@ -76,6 +76,8 @@ Installing or updating the skill does not rebuild the PDF index.
 | `scopus-sift <file>` | Filter a saved Scopus result with a regular expression (offline, no API call) |
 | `oa-fetch <file>` | Download the **missing open-access** papers of a saved Scopus result into a staging folder (`_oa_inbox`) and make their full text. You can also chain it onto `scopus` and `scopus-merge` with `--fetch-oa`. Nothing is written to the library |
 | `scopus-tidy` | Move the run files that version 0.9 or earlier left in the index folder into `_scopus/_done/` |
+| `phrases` | Count every 1–5 word phrase of the library into a table; with a seed folder, also build the phrasebook and its digest. **The table needs numpy** |
+| `phrase-check "<phrase>" ...` | How many papers use a phrase, with example sentences |
 
 Search options: `--or` (OR search) · `--tag ENIG` · `--year 2019-2026` · `-n 5` (number of snippets) · `-c 200` (context length).
 A search term is a regular expression and ignores case. The full text, the search term and the index title are character-normalised before comparison (PDF ligature `ﬂ` → `fl` · `µ` → `μ` · `℃` → `°C`,
@@ -110,7 +112,7 @@ The scan always covers everything, so the statistics (number of papers hit, numb
     "/mnt/papers"
   ],
   "index_dir": ".",                 // '.' means the folder that holds this file
-  "preset": "solder-thesis.json",   // looked up in presets/. Leave empty for no tags
+  "preset": "mydomain.json",        // a preset file beside this file, or a path. Leave empty for no tags
   "min_tag_score": 4,               // threshold for assigning a tag
   "max_tags": 5,
   "oa_staging": "_oa_inbox",            // staging folder where --fetch-oa puts OA PDFs (relative to index_dir). Not the library
@@ -119,6 +121,11 @@ The scan always covers everything, so the statistics (number of papers hit, numb
     "page_size": 25,                // page size of --all. Raise it only when the key can fetch larger pages (maximum 200)
     "view": null,                   // default: try COMPLETE and fall back to STANDARD if refused (--view overrides)
     "sort": null                    // Scopus sort value (--sort overrides)
+  },
+  "phrases": {                      // optional — the corpus of the phrase table. Without it the whole library is counted
+    "exclude_tags": ["Off-topic"],  // papers with one of these tags are left out
+    "core_tags": ["My topic"],      // counted in a column of their own, and shown first as examples
+    "seeds": "phrase_seeds"         // seed folder of the phrasebook (relative to this file). Leave out for the table only
   }
 }
 ```
@@ -130,15 +137,15 @@ The scan always covers everything, so the statistics (number of papers hit, numb
 
 Tags are an axis for narrowing a search. Two methods work together.
 
-1. **Presets** (`presets/*.json`) — hand-written rules that carry field knowledge. They group by concept and are accurate.
-   `presets/solder-thesis.json` is an example (low-temperature solder, interfacial reactions, electronic packaging; 20 tags).
+1. **Presets** — hand-written rules that carry field knowledge, in a JSON file you keep beside the config. They group by concept and are accurate.
+   `presets/example.json` in the skill folder shows the format (six tags for a library on lead-free solder joints).
 2. **Automatic generation** (`tags-auto`) — extracts technical terms with high document frequency from the library's full text and drafts a preset.
 
 In a new field, the recommended flow is to **draft with automatic generation, edit by hand, then save it as a preset**.
 
 ```bash
 papertool.py tags-auto --top 20        # creates index/tags.auto.json
-#  → edit by hand and save as presets/mydomain.json
+#  → edit by hand and save as mydomain.json beside the config
 #  → set preset in the config to "mydomain.json" and run index again
 ```
 
@@ -249,6 +256,26 @@ documentation it is 25 for COMPLETE and 200 for STANDARD, but depending on the l
 Raise `page_size` only after you confirm that the key can fetch larger pages. To fetch everything, use `--all`
 (up to 5,000 results — above that, split by year); to skip some results, use `--start`.
 
+## Phrase table and phrasebook (optional)
+
+To write with the expressions your literature actually uses. `phrases` counts every 1–5 word phrase of the full-text cache once —
+in how many papers, how often, in which section, around which year — and `phrase-check` answers for one expression while you write.
+
+```bash
+python3 <tool path>/papertool.py phrases
+python3 <tool path>/papertool.py phrase-check "differs markedly" "in contrast to"
+```
+
+- **numpy** — building the table is the only step that needs a package: `python3 -m pip install numpy`. Without it `phrases` stops and
+  says so, while `phrase-check` still counts in the full text and the phrasebook steps (`--only book`, `--only digest`) still run.
+- **The corpus** is set in the `phrases` block of the config: tags to leave out and core tags. Short and non-English
+  texts are left out automatically, and the reference lists are cut. The output goes to `_phrases/` under the index folder.
+- **The phrasebook** needs seeds — phrases you (or the agent, on request) write per section and function, which the tool then counts.
+  `templates/phrasebook/` is a small example. The digest is the short form an agent reads while writing a sentence.
+- **A count shows use, not meaning or grammar.** `phrase-check` prints example sentences for that reason; they are never copied into a manuscript.
+
+Keys, file formats and limits: [Phrase table and phrasebook](skills/paper-search/references/phrasebook.md).
+
 ## Citation check (optional)
 
 `templates/citation-check/` holds a template that compares the citations in a manuscript with the index.
@@ -269,8 +296,9 @@ Change only the citation format in its config and it works in any project. See i
 skills/paper-search/
   papertool.py                 CLI entry point
   verify_index.py              verification of the source snapshot and the index (reads the source and index only)
-  lib/                         config · extract · meta · tagging · decode · wordsplit · render · resync · searching · scopus · oafetch
-  presets/solder-thesis.json   preset for the low-temperature solder and interfacial reaction field
+  lib/                         config · extract · meta · tagging · decode · wordsplit · render · resync · searching · scopus · oafetch · phrases · phrasebook
+  presets/example.json         example preset that shows the format
   templates/citation-check/    manuscript citation-check template
+  templates/phrasebook/        example seed folder of the phrasebook
   SKILL.md                     usage instructions for agents (distributed with the plugin)
 ```

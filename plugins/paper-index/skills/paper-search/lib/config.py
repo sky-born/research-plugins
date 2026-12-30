@@ -9,7 +9,7 @@ DEFAULT = {
     "name": "",                 # library name (for reports)
     "library": "",              # source PDF folder (treated as read-only)
     "index_dir": "",            # folder for the index and caches
-    "preset": "",               # presets/*.json file name (empty: automatic tagging)
+    "preset": "",               # preset file: a name beside the config, or a path (empty: no tags)
     "id_prefix": "P",
     "pdftotext": "pdftotext",
     "min_tag_score": 4,         # threshold for assigning a tag (first pass)
@@ -119,18 +119,17 @@ def paths(cfg):
 
 
 def load_preset(cfg, tool_root):
-    """Read the preset file. None if there is none (falls back to automatic tagging)."""
+    """Read the preset file the config names. None when it names none.
+
+    The name is a path, or a file name (with or without `.json`) beside the config, in the index folder (where `tags-auto`
+    writes its draft) or in the tool's presets/, in that order. A name that is not found stops the run: carrying on
+    would write an index with no tags."""
     name = cfg.get("preset") or ""
     if not name:
         return None
-    for cand in (name,
-                 os.path.join(cfg["_base"], name),
-                 os.path.join(tool_root, "presets", name),
-                 os.path.join(tool_root, "presets", name + ".json")):
-        if os.path.exists(cand):
+    folders = (cfg["_base"], cfg["index_dir"], os.path.join(tool_root, "presets"))
+    for cand in [name] + [os.path.join(d, n) for d in folders for n in (name, name + ".json")]:
+        if os.path.isfile(cand):
             return json.load(open(cand, encoding="utf-8"))
-    # a preset generated automatically in the index folder
-    auto = os.path.join(cfg["index_dir"], "tags.auto.json")
-    if os.path.exists(auto):
-        return json.load(open(auto, encoding="utf-8"))
-    return None
+    sys.exit(f"{cfg.get('_path') or 'config'}: the preset `{name}` was not found beside the config, in the index folder "
+             "or in the tool's presets/. Give the name or path of your preset file, or leave `preset` empty for no tags.")

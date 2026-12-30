@@ -25,7 +25,7 @@ They are developed with AI coding assistants (Claude Code · Codex).
 | `research-writing` | `manuscript` | Entry point of a manuscript session — works out which manuscript project the open folder is | `/research-writing:manuscript` |
 | | `manuscript-workflow` | Shared writing rules — style, evidence grades, citations, the revision protocol, open-item tracking | `/research-writing:manuscript-workflow` |
 | | `new-manuscript` | Creates a new manuscript project with its tools, settings and tracker files in one go | `/research-writing:new-manuscript` |
-| `paper-index` | `paper-search` | Indexes a PDF library, searches the full text, and matches Scopus results against the papers you own | `/paper-index:paper-search` |
+| `paper-index` | `paper-search` | Indexes a PDF library, searches the full text, matches Scopus results against the papers you own, and counts the phrases the papers use | `/paper-index:paper-search` |
 
 In Codex, pick the skill of the same name in the skill picker.
 The skill instructions, the tools and everything they create in a project are in English. The tools still read the Korean spellings of projects made before research-writing 0.14.

@@ -255,7 +255,7 @@ the location table of the index file, and the focus. All three use the same defi
 - **Put sections right after the path** — `①`–`⑳` (followed by `a`–`z`) · `¶2` · `§3.2.1` · `Figure 3` · `Table 1` · `「section name」`. Separate several sections with `·`;
   write a range with `–`, as in `⑪–⑮`. A bare number joined after a section mark by `·`, `,` or `and` inherits the preceding mark (`Figure 5 · 6`).
   Figure numbers may be flat (`Figure 3`) or chapter-numbered (`Figure 3-2`). An identifier after a code file is a section of that file
-  (`` `build_tpl.py` `abstract_src` `` · `` `Chapter.fixed_size` ``). Write identifiers in backticks — a plain word without them counts only
+  (`` `build_tpl.py` `summary_src` `` · `` `Chapter.page_total` ``). Write identifiers in backticks — a plain word without them counts only
   as a list item (after the file or `·` · `,`, before `·` · `,` or the end), so a remark after a code file is not taken for a section.
 - **When you give only a scope without a file**, write one word, such as `all`.
 - Add a project's own section notation with the setting `tracker.section_markers` (a list of regular expressions). Files to leave out of the record index go in
@@ -268,8 +268,8 @@ the location table of the index file, and the focus. All three use the same defi
 ```text
 journal manuscript   `manuscript/results.md` ③ · ④b · `figures/INDEX.md` Figure 3
                      → results.md ③ / results.md ④b / figures/INDEX.md Figure 3      (inside the manuscript folder, names are shown relative to it)
-dissertation         `manuscript_src/ch3.md` §3.2.1 · `build_tpl.py` `abstract_src` · Figure 3-2 caption
-                     → ch3.md §3.2.1 / build_tpl.py abstract_src / build_tpl.py Figure 3-2
+dissertation         `manuscript_src/ch3.md` §3.2.1 · `build_tpl.py` `summary_src` · Figure 3-2 caption
+                     → ch3.md §3.2.1 / build_tpl.py summary_src / build_tpl.py Figure 3-2
 ```
 
 ## Table row format — one item per line

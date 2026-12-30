@@ -5,6 +5,14 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 
 ## research-writing
 
+### 0.14.4 — 2026-12-30
+
+- `style-guide.md` "Usage" — where the literature index has a phrasebook digest (paper-index 0.13.0), read the digest file for the section
+  before drafting, and check an expression it does not list with `phrase-check`
+- `style-guide.md` and `citation-rules.md` — the examples are invented and belong to no field. The two tables of expressions to avoid keep
+  their 41 rows; in 10 of them `X` or a plain noun stands where a material or a sample was named. The rules themselves are unchanged
+- `tracker-workflow.md` — the code identifiers in the location examples are invented ones
+
 ### 0.14.3 — 2026-12-28
 
 - Every tool answers `--help` with a short usage, one line per option, and writes nothing. `index_records.py --help` used to rebuild the
@@ -112,6 +120,28 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 - `plugin.json` has the keyword `scaffold`, which only the marketplace entry had
 
 ## paper-index
+
+### 0.13.0 — 2026-12-30
+
+- New command `phrases` — counts every 1–5 word phrase of the full-text cache into a table (`_phrases/phrases.sqlite` under the index
+  folder): papers, occurrences, sections, median year. Which papers count is the new `phrases` block of the config (tags to leave out,
+  core tags); without the block the whole library counts
+- With a seed folder (`phrases.seeds`) the same command writes a phrasebook — each seed phrase with its counts, surface forms and
+  examples — and a short digest to read while writing. `templates/phrasebook/` is an example seed folder
+- New command `phrase-check "<phrase>"` — papers and occurrences of an expression, from the table and from the full text as it is now,
+  with example sentences, from papers of your core tags first and the newest first. Adding papers calls for no rebuild: the live count is always current, and a rebuild is only suggested,
+  at most once a month, once the library has changed by a fifth (`phrases.rebuild_hint_percent`)
+- **numpy is needed to build the table, and for nothing else** — `python -m pip install numpy`. Without it `phrases` stops with that
+  hint; `phrase-check` and the phrasebook steps keep working
+- Config keys, file formats and limits are in `references/phrasebook.md`
+- **The bundled preset `solder-thesis.json` is removed.** It was tuned to one library. `presets/example.json` (six tags) shows the format
+  in its place, and a preset of your own belongs beside your config, where the tool looks first. **If your config names
+  `solder-thesis.json`**, take that file from the tag `paper-index--v0.12.3` of this repository and save it beside your config; the config
+  needs no change
+- A `preset` name that is not found stops the command. It used to carry on, with the `tags.auto.json` draft of the index folder if there
+  was one, and otherwise the next `index` marked every paper `untagged`. The name is looked for beside the config, in the index folder and
+  in the plugin's `presets/`, with or without `.json` (the index folder and the bare name beside the config are new)
+- `tags-auto`, `SKILL.md` and the README say to save a preset beside the config, not in the plugin's `presets/`, which an update replaces
 
 ### 0.12.3 — 2026-12-28
 

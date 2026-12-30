@@ -1,0 +1,6 @@
+{
+  "items": {
+    "it is interesting to note": ["caution", "state the observation itself"],
+    "as can be seen": ["avoid", "use `as shown in`"]
+  }
+}

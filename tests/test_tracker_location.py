@@ -94,8 +94,8 @@ class Fixtures(unittest.TestCase):
         run(PY + [str(INITIALIZER), str(p), "--name", "Dissertation sample", "--kind", "dissertation",
                   "--source-dir", "manuscript_src", "--chapters", "ch1.md", "ch2.md", "ch3.md", "ch4.md", "ch5.md",
                   "--references", "references.md", "--build-script", "build_tpl.py"], cwd=self.scratch)
-        write(p / "manuscript_src" / "build_tpl.py", "APPROVE_DATE = ''\n")
-        write(p / "manuscript_src" / "fig_src" / "C3_F11_shear.png", "")
+        write(p / "manuscript_src" / "build_tpl.py", "ISSUE_DATE = ''\n")
+        write(p / "manuscript_src" / "fig_src" / "C2_F03_curve.png", "")
         write(p / "figures" / "INDEX.md", "| figure |\n")
         (p / "records" / "snapshots").mkdir(parents=True, exist_ok=True)
         set_cfg(p, tracker__record_index_exclude=["archive/"],
@@ -159,28 +159,28 @@ class GrammarTests(Fixtures):
         p = g.parse("`phrase-index/` · `zzz_missing.md`")           # a name that could not be confirmed — kept as written, not a warning
         self.assertEqual(p.unresolved, ["phrase-index/", "zzz_missing.md"])
         self.assertEqual(p.kinds["phrase-index/"], "asis")
-        p = g.parse("`@FIG imc_topview.png`(Figure 3) · `manuscript/results.md` ④b")   # backticks that start with @ are ignored
+        p = g.parse("`@FIG map_topview.png`(Figure 3) · `manuscript/results.md` ④b")   # backticks that start with @ are ignored
         self.assertEqual({g.display(k): v for k, v in p.files.items()}, {"results.md": ["④b"]})
         self.assertEqual(p.orphans, ["Figure 3"])
 
     def test_dissertation_expected_rows(self):
         g = self.grammar(self.dissertation("grammar dissertation"))
         cases = {
-            "ch2.md §2.9.1, ch3.md §3.2.9, ch4.md §4.1, ch4.md §4.2.4, build_tpl.py `abstract_src`, CLAUDE.md §6":
+            "ch2.md §2.9.1, ch3.md §3.2.9, ch4.md §4.1, ch4.md §4.2.4, build_tpl.py `summary_src`, CLAUDE.md §6":
                 {"ch2.md": ["§2.9.1"], "ch3.md": ["§3.2.9"], "ch4.md": ["§4.1", "§4.2.4"],
-                 "build_tpl.py": ["abstract_src"], "CLAUDE.md": ["§6"]},
-            "`build_tpl.py` `APPROVE_DATE`": {"build_tpl.py": ["APPROVE_DATE"]},
+                 "build_tpl.py": ["summary_src"], "CLAUDE.md": ["§6"]},
+            "`build_tpl.py` `ISSUE_DATE`": {"build_tpl.py": ["ISSUE_DATE"]},
             "`build_tpl.py` `SEQ`/`REF` (fields)": {"build_tpl.py": ["SEQ", "REF"]},
-            "`build_tpl.py` tail (the block of `_Toc_ch5`)": {"build_tpl.py": ["tail"]},
+            "`build_tpl.py` tail (the block of `_Toc_end`)": {"build_tpl.py": ["tail"]},
             "`build_tpl.py` `pf()` = `PAGEREF` field": {"build_tpl.py": ["pf"]},
-            "`build_tpl.py` tail (block) / `abstract_src`": {"build_tpl.py": ["tail", "abstract_src"]},
-            "`manuscript_src/build_tpl.py` `image_para()`·`data_table()`": {"build_tpl.py": ["image_para", "data_table"]},
+            "`build_tpl.py` tail (block) / `summary_src`": {"build_tpl.py": ["tail", "summary_src"]},
+            "`manuscript_src/build_tpl.py` `figure_para()`·`data_table()`": {"build_tpl.py": ["figure_para", "data_table"]},
             # after a code file, plain words without backticks count only as list items — English prose is not taken for identifiers
-            "`build_tpl.py` tail block (`_Toc_ch5`)": {"build_tpl.py": []},
+            "`build_tpl.py` tail block (`_Toc_end`)": {"build_tpl.py": []},
             "`build_tpl.py` `SEQ`/`REF` fields": {"build_tpl.py": ["SEQ", "REF"]},
-            "`build_tpl.py` `abstract_src` and the caption text": {"build_tpl.py": ["abstract_src"]},
-            "`build_tpl.py` COVER_YEAR · cover · submission_form · tail": {"build_tpl.py": ["COVER_YEAR", "cover", "submission_form", "tail"]},
-            "`build_tpl.py` `Chapter.fixed_size` · `report()`": {"build_tpl.py": ["Chapter.fixed_size", "report"]},
+            "`build_tpl.py` `summary_src` and the caption text": {"build_tpl.py": ["summary_src"]},
+            "`build_tpl.py` TITLE_YEAR · cover · consent_form · tail": {"build_tpl.py": ["TITLE_YEAR", "cover", "consent_form", "tail"]},
+            "`build_tpl.py` `Chapter.page_total` · `report()`": {"build_tpl.py": ["Chapter.page_total", "report"]},
             "`build_tpl.py` (new) · plugin `research-writing` 0.6.1": {"build_tpl.py": []},
             "ch3.md §3.2.1, ch3.md §3.3 (chapter summary), Figure 3-2 caption":   # chapter-numbered figures
                 {"ch3.md": ["§3.2.1", "§3.3", "Figure 3-2"]},
@@ -241,9 +241,9 @@ class GrammarTests(Fixtures):
         g = self.grammar(p)
         cases = {
             "`build_tpl.py` `SEQ`/`REF` 필드": {"build_tpl.py": ["SEQ", "REF"]},
-            "`build_tpl.py` tail 블록 (`_Toc_ch5`)": {"build_tpl.py": ["tail"]},
+            "`build_tpl.py` tail 블록 (`_Toc_end`)": {"build_tpl.py": ["tail"]},
             "`build_tpl.py` `pf()` = `PAGEREF` 필드": {"build_tpl.py": ["pf"]},
-            "`build_tpl.py` tail 블록 / `abstract_src`": {"build_tpl.py": ["tail", "abstract_src"]},
+            "`build_tpl.py` tail 블록 / `summary_src`": {"build_tpl.py": ["tail", "summary_src"]},
             "ch3.md §3.2.1, ch3.md §3.3(장 요약), Figure 3-2 캡션": {"ch3.md": ["§3.2.1", "§3.3", "Figure 3-2"]},
             "`도판소스/INDEX.md` Figure 3-4 행 · Figure 4-3 · 4-10": {"도판소스/INDEX.md": ["Figure 3-4", "Figure 4-3", "Figure 4-10"]},
             "ch4.md §4.2.7 (¶3 101행 신설 — Figure 4-10 캡션 99행 뒤, §4.2.8 제목 앞)": {"ch4.md": ["§4.2.7", "¶3", "Figure 4-10", "§4.2.8"]},
@@ -261,9 +261,9 @@ class GrammarTests(Fixtures):
         got = sorted(paths, key=lambda p: g.sort_key(p))
         self.assertEqual(got, ["manuscript_src/ch1.md", "manuscript_src/ch5.md", "manuscript_src/references.md", "manuscript_src/fig_src/",
                                "CLAUDE.md", "../문헌인덱스/", "zzz_none.md"])
-        secs = ["abstract_src", "「section」", "Table 1", "Figure 3-2", "Figure 1", "§3.2.1", "¶2", "④b", "①", "", "⑪–⑮"]
+        secs = ["summary_src", "「section」", "Table 1", "Figure 3-2", "Figure 1", "§3.2.1", "¶2", "④b", "①", "", "⑪–⑮"]
         self.assertEqual(sorted(secs, key=_location.section_key),
-                         ["", "①", "④b", "⑪–⑮", "¶2", "§3.2.1", "Figure 1", "Figure 3-2", "Table 1", "「section」", "abstract_src"])
+                         ["", "①", "④b", "⑪–⑮", "¶2", "§3.2.1", "Figure 1", "Figure 3-2", "Table 1", "「section」", "summary_src"])
 
     def test_excluder_matches_resolved_and_written_names(self):
         p = self.journal("exclusion")
@@ -439,7 +439,7 @@ class TrackerTablesTests(Fixtures):
         trig = json.loads((p / ".manuscript" / "project.json").read_text(encoding="utf-8"))["tracker"]["triggers"][1]
         self.add_rows(p / "tracker_pending.md",
                       f"| A1 | fifth chapter | `manuscript_src/ch5.md` §5.1 | {trig} | waiting | |\n"
-                      f"| A2 | symbol | `build_tpl.py` `APPROVE_DATE` | {trig} | waiting | |\n"
+                      f"| A2 | symbol | `build_tpl.py` `ISSUE_DATE` | {trig} | waiting | |\n"
                       f"| A3 | two symbols | `build_tpl.py` `SEQ`/`REF` (fields) | {trig} | waiting | |\n"
                       f"| A4 | glob | `manuscript_src/ch*.md` | {trig} | waiting | |\n"
                       f"| A5 | short glob | `ch*.md` | {trig} | waiting | |\n")
@@ -447,7 +447,7 @@ class TrackerTablesTests(Fixtures):
         self.assertNotIn("Traceback", r.stderr)
         listing = (p / "tracker_index.md").read_text(encoding="utf-8")
         table = listing.split("<!-- location-table -->", 1)[1].split("<!-- /location-table -->", 1)[0]
-        for line in ("| `ch5.md` | §5.1 | A1 |", "| `build_tpl.py` | APPROVE_DATE | A2 |",
+        for line in ("| `ch5.md` | §5.1 | A1 |", "| `build_tpl.py` | ISSUE_DATE | A2 |",
                      "| `build_tpl.py` | REF | A3 |", "| `build_tpl.py` | SEQ | A3 |", "| `ch*.md` | — | A4 · A5 |"):
             self.assertIn(line, table, line)
         focus = listing.split("<!-- focus -->", 1)[1].split("<!-- /focus -->", 1)[0]
