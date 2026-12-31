@@ -5,6 +5,11 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 
 ## research-writing
 
+### 0.14.6 — 2026-12-31
+
+- `style-guide.md` — one replacement in the "Avoid — colloquialism, metaphor and rhetoric" table put `however` inside the sentence, against the rule
+  of the same document that a conjunctive adverb opens the sentence. It now reads `However, this X is accompanied by ...`
+
 ### 0.14.5 — 2026-12-31
 
 - `style-guide.md` "Usage" — where the literature config names the avoid list in `phrases.avoid_lists` (paper-index 0.14.0), `phrase-check`

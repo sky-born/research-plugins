@@ -62,7 +62,7 @@ and state only the facts.
 | `places a floor under X` | `imposes a lower bound on X` |
 | `populating a ladder of X` | `establishing a series of separated X` |
 | `sits at the opposite extreme` | `presents the opposite limitation` |
-| `That same X is the difficulty.` | (merge into the previous sentence: `This X, however, is accompanied by ...`) |
+| `That same X is the difficulty.` | (merge into the previous sentence: `However, this X is accompanied by ...`) |
 | `handles poorly` | `the handling characteristics are poor` |
 | `how much of it a design can absorb` | `the extent to which it can be incorporated in a design` |
 | `undercuts X only modestly` | `offers only a modest reduction relative to X` |
