@@ -426,8 +426,14 @@ python -X utf8 "<tool>/papertool.py" phrase-check "differs markedly" "in contras
 - **Which papers count is the `phrases` block of the config** (tags to leave out, core tags).
   With no block the whole library counts, and the tool says so. Propose the block; do not choose the tags yourself.
 - **While writing** — read only the digest file for the section at hand (`_phrases/digest/README.md` lists them), and check an
-  expression the digest does not have with `phrase-check`. With 0–1 papers, or when the examples show another meaning, do not use it
-  and record it in the project's avoid list (`research-writing` `style-guide.md` "Usage").
+  expression the digest does not have with `phrase-check`. With 0–1 papers (the exception: papers counted apart, below), or when the examples show another meaning, do not use it
+  and record it in the project's avoid list (`research-writing` `style-guide.md` "Usage"). Where the config names the avoid lists
+  (`phrases.avoid_lists`), `phrase-check` prints the rows they hold for the expression above the counts — read those first.
+- **Papers counted apart** — where the config names a list in `phrases.papers_apart`, the papers it names are left out of the corpus
+  (the user's own papers, for example): counts and examples are those of the other papers, and `phrase-check` adds an `apart:` line
+  (`--scope apart` shows their sentences). An expression those papers use while the corpus has 0–1 papers is not dropped on the count
+  alone: report both figures, leave the choice to the user, and do not add it to the avoid list unasked. Neither the phrasebook's
+  "Rare" and "Absent" lists nor the digest's not-used lists hold such an expression. The list is the user's file.
 - **A count is evidence of use only** — not of meaning and not of grammar. Read the examples; never copy one into a manuscript.
 - **Seeds are the user's judgement.** Draft them (10–30 per leaf) when asked and let the tool count. Move a row of
   `candidates.md` into the seeds only with the user's agreement. Generated files are never edited by hand.

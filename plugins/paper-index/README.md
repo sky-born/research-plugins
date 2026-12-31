@@ -125,7 +125,8 @@ The scan always covers everything, so the statistics (number of papers hit, numb
   "phrases": {                      // optional — the corpus of the phrase table. Without it the whole library is counted
     "exclude_tags": ["Off-topic"],  // papers with one of these tags are left out
     "core_tags": ["My topic"],      // counted in a column of their own, and shown first as examples
-    "seeds": "phrase_seeds"         // seed folder of the phrasebook (relative to this file). Leave out for the table only
+    "seeds": "phrase_seeds",        // seed folder of the phrasebook (relative to this file). Leave out for the table only
+    "avoid_lists": ["avoid_phrases.md"]   // avoid lists that phrase-check looks a phrase up in (relative to this file)
   }
 }
 ```
@@ -270,6 +271,9 @@ python3 <tool path>/papertool.py phrase-check "differs markedly" "in contrast to
   says so, while `phrase-check` still counts in the full text and the phrasebook steps (`--only book`, `--only digest`) still run.
 - **The corpus** is set in the `phrases` block of the config: tags to leave out and core tags. Short and non-English
   texts are left out automatically, and the reference lists are cut. The output goes to `_phrases/` under the index folder.
+- **Some papers can be counted apart** (`papers_apart`, a list file of DOIs): they are left out of the corpus, so the table shows
+  how the remaining papers write, and `phrase-check` reports them on a line of their own. Your own papers are one example — the table
+  then shows how others write, and that line shows how you have written.
 - **The phrasebook** needs seeds — phrases you (or the agent, on request) write per section and function, which the tool then counts.
   `templates/phrasebook/` is a small example. The digest is the short form an agent reads while writing a sentence.
 - **A count shows use, not meaning or grammar.** `phrase-check` prints example sentences for that reason; they are never copied into a manuscript.

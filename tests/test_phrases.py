@@ -53,6 +53,17 @@ ROWS = [
     ("offtopic.pdf", "2020", "Other", ["Off topic"], ""),
 ]
 PHRASES = {"exclude_tags": ["Off topic"], "core_tags": ["Main topic"]}
+AVOID = """# Avoid list — made up
+
+| Expression | Papers | Why | Instead | Record |
+|---|---|---|---|---|
+| `needle like` (shape; not `of`) | 0 | different meaning | `acicular` | test |
+| `a \\| b` | 0 | grammar error | `c` | test |
+| no span in this cell | 0 | x | `later span` | test |
+  | `indented, so not a row` | 0 | x | y | test |
+| `a ladder of (small) steps` | 0 | not in the literature | `a series of steps` | test |
+|`tight`|0|x|y|z|
+"""
 
 
 def run(*args, cwd, env=None):
@@ -199,10 +210,11 @@ class Table(Case):
         self.assertNotIn("no paper carries", r.stderr)
 
     def test_unknown_values_are_warned_about(self):
-        lib = self.library(phrases=dict(PHRASES, exclude_tags=["Off topic", "No such tag"], extra=1, min_df="3"))
+        lib = self.library(phrases=dict(PHRASES, exclude_tags=["Off topic", "No such tag"], extra=1, min_df="3",
+                                        spot_checks=["a key of 0.13.0"]))
         r = self.ok(lib.tool("phrases"))
         for text in ("no paper carries the tag 'No such tag'", "`phrases.extra` is not a known key",
-                     "`phrases.min_df` has the wrong type"):
+                     "`phrases.spot_checks` is not a known key", "`phrases.min_df` has the wrong type"):
             self.assertIn(text, r.stderr)
 
     def test_a_small_library_with_an_empty_table_is_warned_about(self):
@@ -243,12 +255,65 @@ class Table(Case):
                 self.assertIn("phrase output folder", r.stderr)
                 self.assertFalse((SKILL / "phrases-out").exists())
 
-    def test_spot_checks_go_into_the_summary(self):
-        lib = self.library(phrases=dict(PHRASES, spot_checks=["needle-like", "no such words"]))
+    def test_papers_named_in_a_list_are_counted_apart(self):
+        lib = self.library(phrases=dict(PHRASES, papers_apart="lists/mine.md"))
+        (lib.root / "lists").mkdir()
+        mine = lib.root / "lists" / "mine.md"
+        mine.write_text("# Papers counted apart\n\n| DOI | Note |\n|---|---|\n| `10.1234/ALPHA.1` | the first. |\n\n"
+                        "Not indexed yet: https://doi.org/10.1234/none.9.\n", encoding="utf-8")
+        r = self.ok(lib.tool("phrases"))
+        self.assertIn("`phrases.papers_apart`: no indexed paper has the DOI 10.1234/none.9.", r.stderr)
+        self.assertEqual(3, lib.table("grey layer grew thicker")["df"], "alpha is out of the corpus")
+        self.assertEqual(1, lib.table("grey layer grew thicker")["df_core"])
+        docs = (lib.out / "documents.csv").read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(["P001", "N", "apart"], [docs[1].split(",")[i] for i in (0, 5, 6)])
+        self.assertIn("apart 1, tag 1", (lib.out / "build_summary.md").read_text(encoding="utf-8"))
+
+        r = self.ok(lib.tool("phrase-check", "grey layer grew thicker", "long hold", "no such words"))
+        out = r.stdout.split('"')
+        shown = {out[i]: out[i + 1] for i in range(1, len(out) - 1, 2)}
+        self.assertIn("now  : 3 papers, 3 occurrences (corpus of 3 papers)\n  apart: 1 of 1 papers, 1 occurrences", shown["grey layer grew thicker"])
+        self.assertNotIn("Alpha", shown["grey layer grew thicker"], "no example comes from a paper counted apart")
+        self.assertIn("now  : 0 papers, 0 occurrences (corpus of 3 papers) — not used in these papers\n", shown["long hold"])
+        self.assertNotIn("do not use it", shown["long hold"])
+        self.assertIn("apart: 1 of 1 papers, 1 occurrences", shown["long hold"])
+        self.assertIn("these papers use it and the corpus hardly does: the writer decides", shown["long hold"])
+        self.assertNotIn("the writer decides", shown["grey layer grew thicker"])
+        self.assertIn("do not use it", shown["no such words"])
+        self.assertIn("apart: 0 of 1 papers, 0 occurrences", shown["no such words"])
+
+        r = self.ok(lib.tool("phrase-check", "needle-like", "no such words", "--scope", "apart"))
+        self.assertIn("now  : 1 papers, 1 occurrences (the 1 papers counted apart)", r.stdout)
+        self.assertIn("e.g. : [P001 2019 Alpha core apart] The Zr2Xe5 layer was needle-like in shape.", r.stdout)
+        self.assertNotIn("do not use it", r.stdout)
+        self.assertNotIn("apart:", r.stdout)
+        r = self.ok(lib.tool("phrase-check", "needle-like", "--scope", "library"))
+        self.assertIn("(every cached paper, 5)", r.stdout)
+
+        self.assertNotIn("has changed since it was built", r.stderr)
+        mine.write_text(mine.read_text(encoding="utf-8") + "| 10.1234/gamma.3 | one more |\n", encoding="utf-8")
+        r = self.ok(lib.tool("phrase-check", "needle-like"))
+        self.assertIn("What the phrase table counts has changed since it was built", r.stderr)
+        self.assertIn("apart: 1 of 2 papers", r.stdout)
+
+    def test_a_boilerplate_pattern_of_the_config_leaves_its_sentences_out(self):
+        lib = self.library()
         self.ok(lib.tool("phrases"))
-        summary = (lib.out / "build_summary.md").read_text(encoding="utf-8")
-        self.assertIn("| `needle-like` | 2 | 2 | 2 | 2 |", summary)
-        self.assertIn("| `no such words` | 0 | 0 | 0 | 0 |", summary)
+        self.assertEqual(4, lib.table("grey layer grew thicker")["df"])
+        lib.cfg["phrases"]["boilerplate"] = ["GREY LAYER grew thicker (?:after|with)", "("]
+        lib.write_config()
+        r = self.ok(lib.tool("phrase-check", "grey layer grew thicker"))
+        self.assertIn("What the phrase table counts has changed", r.stderr)
+        r = self.ok(lib.tool("phrases"))
+        self.assertIn("`phrases.boilerplate`: '(' is not a valid pattern", r.stderr)
+        self.assertIsNone(lib.table("grey layer grew thicker"), "two of its four sentences are left out — below min_df")
+        self.assertIn("2 sentences by pattern", (lib.out / "build_summary.md").read_text(encoding="utf-8"))
+
+    def test_the_fingerprint_follows_the_counting_rules_of_the_tool(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from lib import phrases as p; s = dict(p.DEFAULT); "
+                "a = p.settings_fingerprint(s); p.RULES += 1; print(a != p.settings_fingerprint(s))")
+        r = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", code, str(SKILL)], capture_output=True, text=True)
+        self.assertEqual("True", r.stdout.strip(), r.stderr)
 
 
 class Check(Case):
@@ -265,6 +330,53 @@ class Check(Case):
         lib = self.library()
         r = self.ok(lib.tool("phrase-check", "as shown in", "--scope", "library"))
         self.assertIn("now  : 4 papers, 4 occurrences (every cached paper, 5)", r.stdout)
+
+    def test_avoid_lists_are_looked_up_with_the_phrase(self):
+        lib = self.library(phrases=dict(PHRASES, avoid_lists=["lists/avoid.md", "lists/older.md", "lists/missing.md", "lists/empty.md"]))
+        (lib.root / "lists").mkdir()
+        (lib.root / "lists" / "avoid.md").write_text(AVOID, encoding="utf-8")
+        (lib.root / "lists" / "older.md").write_bytes("| Phrase | Note |\r\n|---|---|\r\n| `Differs Markedly` | not found |\r\n".encode("utf-8"))
+        (lib.root / "lists" / "empty.md").write_text("| Expression | Why |\n|---|---|\n| no span here | x |\n", encoding="utf-8")
+        r = self.ok(lib.tool("phrase-check", "needle-like", "differs markedly from", "grey layer", "ladder"))
+        out = r.stdout.split('"')
+        shown = {out[i]: out[i + 1] for i in range(1, len(out) - 1, 2)}
+        self.assertIn("avoid: | `needle like` (shape; not `of`) | 0 | different meaning | `acicular` | test | — lists/avoid.md", shown["needle-like"])
+        self.assertIn("avoid: | `Differs Markedly` | not found | — lists/older.md", shown["differs markedly from"])
+        self.assertIn("add it to the avoid list `lists/avoid.md`", shown["differs markedly from"])
+        self.assertIn("avoid: no row in 4 list(s)", shown["grey layer"])
+        self.assertIn("avoid: | `a ladder of (small) steps` | 0 |", shown["ladder"], "part of a listed expression")
+        self.assertNotIn("avoid: | `needle like`", shown["ladder"])
+        self.assertIn("Avoid list `lists/missing.md` could not be read", r.stderr)
+        self.assertIn("Avoid list `lists/empty.md`: no code span found in the first column", r.stderr)
+        self.assertNotIn("avoid:", self.ok(self.library().tool("phrase-check", "needle-like")).stdout)
+
+    def test_an_avoid_list_is_read_by_the_rule_of_the_grammar_tool(self):
+        lib = self.library()
+        (lib.root / "avoid.md").write_text(AVOID, encoding="utf-8")
+        tools = ROOT / "plugins" / "research-writing" / "skills" / "new-manuscript" / "tools"
+        code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import grammar_baseline as g; "
+                "print(json.dumps([s for s, _ in g.load_avoid(sys.argv[2], ['avoid.md'], print)]))")
+        theirs = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", code, str(tools), str(lib.root)],
+                                capture_output=True, text=True, encoding="utf-8")
+        code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from lib import phrases as p; "
+                "print(json.dumps([r[0] for r in p.load_avoid([('avoid.md', sys.argv[2])])[0]]))")
+        ours = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", code, str(SKILL), str(lib.root / "avoid.md")],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(["needle like", "a | b", "a ladder of (small) steps", "tight"], json.loads(ours.stdout), ours.stderr)
+        self.assertEqual(json.loads(theirs.stdout), json.loads(ours.stdout), theirs.stderr)
+
+    def test_a_list_of_papers_apart_that_is_missing_or_names_no_doi_is_reported(self):
+        lib = self.library(phrases=dict(PHRASES, papers_apart="mine.md"))
+        r = self.ok(lib.tool("phrase-check", "needle-like"))
+        self.assertIn("`phrases.papers_apart`: `mine.md` could not be read", r.stderr)
+        self.assertIn("corpus of 4 papers", r.stdout)
+        self.assertIn("apart: 0 of 0 papers", r.stdout)
+        (lib.root / "mine.md").write_text("no identifier here\n", encoding="utf-8")
+        self.assertIn("`phrases.papers_apart`: `mine.md` names no DOI", self.ok(lib.tool("phrase-check", "needle-like")).stderr)
+        r = self.library().tool("phrase-check", "needle-like", "--scope", "apart")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("`--scope apart` needs `phrases.papers_apart`", r.stderr)
+        self.assertNotIn("apart:", self.ok(self.library().tool("phrase-check", "needle-like")).stdout)
 
     def test_table_only_without_a_table_stops(self):
         lib = self.library()
@@ -321,11 +433,14 @@ class Check(Case):
         self.ok(lib.tool("phrases"))
         lib.cfg["phrases"]["core_tags"] = ["Side topic", "Main topic"]             # another order is not a change
         lib.write_config()
-        self.assertNotIn("settings that decide", self.ok(lib.tool("phrase-check", "needle-like")).stderr)
+        self.assertNotIn("has changed since it was built", self.ok(lib.tool("phrase-check", "needle-like")).stderr)
+        lib.cfg["phrases"]["avoid_lists"] = []                                     # nor is a key that counts nothing
+        lib.write_config()
+        self.assertNotIn("has changed since it was built", self.ok(lib.tool("phrase-check", "needle-like")).stderr)
         lib.cfg["phrases"]["exclude_tags"] = []
         lib.write_config()
         r = self.ok(lib.tool("phrase-check", "needle-like"))
-        self.assertIn("settings that decide what is counted", r.stderr)
+        self.assertIn("What the phrase table counts has changed since it was built", r.stderr)
         self.assertIn("corpus of 5 papers", r.stdout)
 
     @needs_numpy
@@ -406,8 +521,49 @@ class Book(Case):
         self.assertIn("| `3_field.md` | Field terms |", index)
         self.assertIn("- **layer** — `grew` 4, `was` 3", (lib.out / "digest" / "verb_collocations.md").read_text(encoding="utf-8"))
 
+    def test_papers_counted_apart_are_out_of_the_phrasebook_and_the_digest(self):
+        lib = self.seeded(phrases=dict(PHRASES, papers_apart="mine.md"))
+        (lib.root / "mine.md").write_text("10.1234/gamma.3\n", encoding="utf-8")
+        self.ok(lib.tool("phrases", "--only", "book", "--jobs", "1"))
+        book = (lib.out / "phrasebook" / "1_results.md").read_text(encoding="utf-8")
+        self.assertIn("- **`grew {thicker|thinner}`** — 3 papers, 3 occurrences", book)
+        self.assertNotIn("Gamma", book)
+        self.assertNotIn("P003", (lib.out / "phrasebook" / "results.json").read_text(encoding="utf-8"))
+        self.assertNotIn("`as shown in {fig|figure} #`", book)     # in 2 papers of the corpus, and gamma has it: not listed as rare
+        self.assertNotIn("**Rare (1–2 papers)", book)
+        self.assertNotIn("`differs from`", book)                   # in no paper of the corpus, and gamma has it: not listed as absent
+        self.assertTrue(book.rstrip().endswith("**Absent from the corpus (0 papers) — do not use**\n\n`shrank markedly`"), book[-200:])
+        self.assertIn("**Absent from the corpus (0 papers) — do not use**\n\n`as depicted in {fig|figure} #`\n", book)
+        self.assertIn("| `1_results.md` | 2 | 5 | 3 | 1 |", (lib.out / "phrasebook" / "summary.md").read_text(encoding="utf-8"),
+                      "the summary counts every seed by its papers in the corpus")
+        field = (lib.out / "phrasebook" / "3_field.md").read_text(encoding="utf-8")
+        self.assertIn("**Rare (1–2 papers) — not a standard expression**\n\n- `needle-like` — 2 papers, ", field)     # gamma does not have it
+        self.ok(lib.tool("phrases", "--only", "digest"))
+        self.assertIn("`papers_apart`", (lib.out / "digest" / "README.md").read_text(encoding="utf-8"))
+        digest = (lib.out / "digest" / "1_results.md").read_text(encoding="utf-8")
+        self.assertIn("  not used (0–2 papers): `as depicted in {fig|figure} #`\n", digest)     # `as shown in …` is in gamma
+        self.assertIn("  not used (0–2 papers): `shrank markedly`\n", digest)                    # `differs from` is in gamma
+        self.assertNotIn("Gamma", digest)
+
+    def test_a_phrasebook_built_before_papers_were_counted_apart_still_gives_a_digest(self):
+        lib = self.seeded(phrases=dict(PHRASES, papers_apart="mine.md"))
+        (lib.root / "mine.md").write_text("10.1234/gamma.3\n", encoding="utf-8")
+        self.ok(lib.tool("phrases", "--only", "book", "--jobs", "1"))
+        path = lib.out / "phrasebook" / "results.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual({"differs from": 1, "shrank markedly": 0},
+                         {x["seed"]: x.pop("apart") for x in data["seeds"] if x["leaf"] == "Reporting a change" and x["df"] == 0})
+        for x in data["seeds"]:
+            x.pop("apart", None)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        self.ok(lib.tool("phrases", "--only", "digest"))
+        self.assertIn("  not used (0–2 papers): `differs from`, `shrank markedly`\n",
+                      (lib.out / "digest" / "1_results.md").read_text(encoding="utf-8"))
+
     def test_worker_processes_give_the_same_results(self):
-        one, two = self.seeded(), self.seeded()
+        one, two = (self.seeded(phrases=dict(PHRASES, papers_apart="mine.md")) for _ in range(2))
+        for lib in (one, two):
+            (lib.root / "mine.md").write_text("10.1234/gamma.3\n", encoding="utf-8")
         self.ok(one.tool("phrases", "--only", "book", "--jobs", "1"))
         self.ok(two.tool("phrases", "--only", "book", "--jobs", "2"))
         seeds = lambda lib: sorted(json.loads((lib.out / "phrasebook" / "results.json").read_text(encoding="utf-8"))["seeds"],     # noqa: E731

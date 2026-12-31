@@ -2,7 +2,8 @@
 """Phrase table — in how many papers, and how often, each 1–5 word phrase of the library is used.
 
     corpus      the indexed papers, minus those the config's `phrases` block leaves out (tags, short or
-                non-English text); `core` only marks papers, it does not change the corpus
+                non-English text, the papers of a list that are counted apart); `core` only marks papers,
+                it does not change the corpus
     table       `phrases.sqlite` — one row per phrase found in at least `min_df` papers
     live count  `count_live` scans the full text as it is now, so it also answers for phrases below the threshold
 
@@ -27,13 +28,15 @@ DEFAULT = {
     "out": "_phrases",          # output folder, relative to index_dir
     "seeds": "",                # seed folder of the phrasebook, relative to the config file (empty: table only)
     "exclude_tags": [],         # papers with one of these tags are left out
+    "papers_apart": "",         # a list file, relative to the config file: the papers whose DOIs it names are counted apart from the corpus
     "core_tags": [],            # papers with one of these tags are counted in the `df_core` column
     "min_chars": 5000,          # shorter full text is a scan or a cover page — left out
     "max_cjk": 200,             # more Hangul, kana or Han characters than this is not an English paper — left out
     "min_df": 3,                # a phrase is kept when it appears in at least this many papers
     "formulas": True,           # also count each phrase with chemical formulas replaced by <f>
     "abbreviations": [],        # more abbreviations whose period does not end a sentence
-    "spot_checks": [],          # phrases whose counts go into the build summary
+    "boilerplate": [],          # more patterns of publisher text (regular expressions, case ignored); a sentence matching one is left out
+    "avoid_lists": [],          # avoid lists `phrase-check` looks a phrase up in, relative to the config file; a new row goes into the first
     "rebuild_hint_percent": 20, # suggest a rebuild once the index has grown or shrunk by this share since the table was built (0: never)
 }
 SECS = ("abs", "intro", "exp", "res", "disc", "concl", "unk")
@@ -42,7 +45,8 @@ BOILER_DF = 3                   # a sentence identical in this many papers is pu
 TABLE, DOCUMENTS, SUMMARY = "phrases.sqlite", "documents.csv", "build_summary.md"
 TRIAL_SUFFIX = "_trial"         # a `--limit` run writes beside the real output folder, never into it
 HINT_FILE, HINT_EVERY_DAYS = "rebuild_hint.json", 30    # when the rebuild suggestion was last shown; it is shown at most this often
-COUNTED_BY = ("exclude_tags", "core_tags", "min_chars", "max_cjk", "min_df", "formulas", "abbreviations")
+COUNTED_BY = ("exclude_tags", "papers_apart", "core_tags", "min_chars", "max_cjk", "min_df", "formulas", "abbreviations", "boilerplate")
+RULES = 2                       # raised when the built-in counting rules change, so a table built before reads as stale
 NUMPY_HINT = ("Building the phrase table needs numpy, which this Python does not have. Install it with\n"
               "    \"%s\" -m pip install numpy\n"
               "`phrase-check` still counts a phrase in the full text without it, and `phrases --only book` builds the "
@@ -75,7 +79,7 @@ PAGE_RE = re.compile(r"^\s*(?:page\s*)?\d+\s*(?:of\s*\d+)?\s*$|^\s*\d+\s*page\s*
 BOILER_RE = re.compile(
     r"ieee xplore|authorized licensed use|downloaded on|received in revised form|contents lists available|"
     r"sciencedirect|journal homepage|https?://|www\.|\bdoi\b|©|all rights reserved|\belsevier\b|\bspringer\b|"
-    r"\bwiley\b|creative ?commons|conference \(ectc\)|components and technology conference|corresponding author|"
+    r"\bwiley\b|creative ?commons|corresponding author|"
     r"e-?mail|article info|article history|\bkeywords?\b\s*[:.]|available online|crossmark|\baccepted\b\s*\d|"
     r"\breceived\b\s*\d|\btel\.|\bfax\b|department of|\buniversity\b|institute of|school of|\bltd\b|\binc\.|"
     r"published by|open access|licen[cs]e|permission|copyright|cite this|proceedings of|\bvol\.\s*\d|"
@@ -98,6 +102,7 @@ _SYM = re.compile(r"[A-Z][a-z]?")
 STRIP = '.,;:!?()[]{}"\'<>=+*/\\|«»'
 NUM_RE = re.compile(r"^[+\-]?\d+(?:[.,]\d+)*%?$")
 CJK_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff%s]" % textio.HANGUL)
+DOI_RE = re.compile(r"10\.\d{4,9}/[^\s`|<>\"']+")
 MASK = (1 << 63) - 1
 
 
@@ -130,6 +135,20 @@ def settings(cfg):
             s[k] = v
         else:
             warns.append("Config `phrases.%s` has the wrong type (%s) — the default is used." % (k, type(v).__name__))
+    good = []
+    for pat in s["boilerplate"]:
+        try:
+            re.compile(pat)
+            good.append(pat)
+        except re.error as e:
+            warns.append("Config `phrases.boilerplate`: %r is not a valid pattern (%s) — ignored." % (pat, e))
+    s["boilerplate"] = good
+    s["avoid_paths"] = [(p, p if os.path.isabs(p) else textio.resolve(cfg["_base"], p)) for p in s["avoid_lists"] if p.strip()]
+    s["apart_dois"] = []
+    if s["papers_apart"].strip():
+        given = s["papers_apart"]
+        s["apart_dois"], more = read_dois(given if os.path.isabs(given) else textio.resolve(cfg["_base"], given), given)
+        warns += more
     out = s["out"] or DEFAULT["out"]
     s["out_dir"] = out if os.path.isabs(out) else os.path.join(cfg["index_dir"], out)
     seeds = s["seeds"]
@@ -144,6 +163,22 @@ def _inside(path, root):
         return os.path.commonpath([a, b]) == b
     except ValueError:              # different drives
         return False
+
+
+def doi_of(text):
+    m = DOI_RE.search(text or "")
+    return m.group(0).rstrip(".,;:)]}").lower() if m else ""
+
+
+def read_dois(path, given):
+    """The DOIs a list file names → (DOIs in lower case, sorted; warnings). Any text file: every DOI in it names a paper."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        return [], ["Config `phrases.papers_apart`: `%s` could not be read (%s) — no paper is counted apart." % (given, type(e).__name__)]
+    dois = sorted({doi_of(m) for m in DOI_RE.findall(text)} - {""})
+    return dois, ([] if dois else ["Config `phrases.papers_apart`: `%s` names no DOI — no paper is counted apart." % given])
 
 
 def refuse_out_dir(s, cfg, P, tool_root):
@@ -180,18 +215,23 @@ def year_of(d):
 
 
 def settings_fingerprint(s):
-    """A short hash of the settings that decide what the table counts (COUNTED_BY) — the order of a list does not matter."""
-    body = json.dumps({k: sorted(s[k]) if isinstance(s[k], list) else s[k] for k in COUNTED_BY}, sort_keys=True, ensure_ascii=False)
+    """A short hash of what decides the table's figures — the settings in COUNTED_BY (the order of a list does not
+    matter; for `papers_apart` the DOIs the list names, not its path) and the tool's own counting rules (RULES)."""
+    value = lambda k: (s.get("apart_dois") or []) if k == "papers_apart" else s[k]          # noqa: E731
+    body = json.dumps(dict({k: sorted(value(k)) if isinstance(value(k), list) else value(k) for k in COUNTED_BY}, rules=RULES),
+                      sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
 def load_docs(rows, P, s, aliases=None):
     """Index rows → (documents, warnings). Each document carries `included`, the `reason` it was left out,
-    `core` and its normalized full text (`_text`). Tag names compare by their current name (`aliases`)."""
+    `core`, `apart` (named in the `papers_apart` list) and its normalized full text (`_text`). Tag names compare
+    by their current name (`aliases`)."""
     aliases = aliases or {}
     canon = lambda t: aliases.get(t, t)                                         # noqa: E731
     exclude = {canon(t) for t in s["exclude_tags"]}
     core = {canon(t) for t in s["core_tags"]}
+    apart, seen_dois = set(s.get("apart_dois") or []), set()
     seen_tags, missing, docs = set(), 0, []
     for r in rows:
         tags = {canon(t) for t in (r.get("tags") or []) if isinstance(t, str)}
@@ -200,7 +240,10 @@ def load_docs(rows, P, s, aliases=None):
              "title": (r.get("title") or "")[:90], "journal": r.get("journal") or "", "txt": r.get("txt") or "",
              "chars": _int(r.get("chars"))}
         d["core"] = bool(tags & core)
-        reason = "tag" if tags & exclude else "short" if d["chars"] < s["min_chars"] else ""
+        doi = doi_of(r.get("doi")) if apart else ""
+        d["apart"] = doi in apart
+        seen_dois.add(doi)
+        reason = "apart" if d["apart"] else "tag" if tags & exclude else "short" if d["chars"] < s["min_chars"] else ""
         path = textio.resolve(P["fulltext"], d["txt"]) if d["txt"] else ""
         text = read_fulltext(path) if path else ""
         if not path or not os.path.isfile(path):
@@ -214,6 +257,8 @@ def load_docs(rows, P, s, aliases=None):
     for key, wanted in (("exclude_tags", exclude), ("core_tags", core)):
         for t in sorted(wanted - seen_tags):
             warns.append("Config `phrases.%s`: no paper carries the tag %r." % (key, t))
+    for doi in sorted(apart - seen_dois):
+        warns.append("Config `phrases.papers_apart`: no indexed paper has the DOI %s." % doi)
     if missing:
         warns.append("%d paper(s) have no full-text cache and are not counted — run `doctor`." % missing)
     if not s["set"]:
@@ -231,6 +276,11 @@ def abbr_regex(extra=()):
 
 
 ABBR_RE = abbr_regex()
+
+
+def boiler_regex(extra=()):
+    """The built-in boilerplate patterns plus the config's own (already checked by `settings`)."""
+    return re.compile("|".join([BOILER_RE.pattern] + ["(?:%s)" % p for p in extra]), re.I) if extra else BOILER_RE
 
 
 def ref_like(line):
@@ -328,7 +378,7 @@ def head_of(line):
     return "break" if toplevel else None
 
 
-def preprocess(text, abbr_re=ABBR_RE, formulas=True):
+def preprocess(text, abbr_re=ABBR_RE, formulas=True, boiler_re=BOILER_RE):
     """→ (sentences [(section, sentence, tokens, tokens with <f>)], info). Boilerplate is removed here by pattern only;
     the caller drops the sentences shared across papers."""
     lines = clean_chars(text).split("\n")
@@ -390,7 +440,7 @@ def preprocess(text, abbr_re=ABBR_RE, formulas=True):
             continue
         for para in paragraphs(ls):
             for sent in sentences(para, abbr_re):
-                if BOILER_RE.search(sent):
+                if boiler_re.search(sent):
                     n_boiler += 1
                     continue
                 raw, tpl = tokenize(sent, formulas)
@@ -404,10 +454,10 @@ def preprocess(text, abbr_re=ABBR_RE, formulas=True):
 def prepared(docs, s):
     """Preprocess the included documents and drop the sentences shared across papers.
     → ({id: sentences}, {id: info}, number of shared sentence kinds, sentences dropped as shared)."""
-    abbr_re = abbr_regex(s["abbreviations"])
+    abbr_re, boiler_re = abbr_regex(s["abbreviations"]), boiler_regex(s["boilerplate"])
     sents_of, infos, sent_df = {}, {}, Counter()
     for d in docs:
-        sents, info = preprocess(d["_text"], abbr_re, s["formulas"])
+        sents, info = preprocess(d["_text"], abbr_re, s["formulas"], boiler_re)
         sents_of[d["id"]], infos[d["id"]] = sents, info
         sent_df.update({x.lower() for _, x, raw, _ in sents if len(raw) >= 5})
     boiler = {x for x, c in sent_df.items() if c >= BOILER_DF}
@@ -452,23 +502,6 @@ def table_key(phrase):
     return " ".join(tokenize(norm_text(phrase))[0])
 
 
-def _spot_checks(phrases, docs, processed):
-    rows = []
-    for p in phrases:
-        rx = phrase_regex(p)
-        df_all = c_all = df_in = c_in = 0
-        for d in docs:
-            k = len(rx.findall(d["_text"]))
-            if k:
-                df_all += 1; c_all += k
-            if d["included"]:
-                k2 = len(rx.findall(processed.get(d["id"], "")))
-                if k2:
-                    df_in += 1; c_in += k2
-        rows.append((p, df_all, c_all, df_in, c_in))
-    return rows
-
-
 def build_table(docs, rows, s, limit=None, say=print):
     """Count the phrases of the included documents and write the table, the document list and the build summary
     into `s["out_dir"]`. `rows` are the index rows the documents came from — their number is kept, for `rebuild_hint`."""
@@ -485,7 +518,6 @@ def build_table(docs, rows, s, limit=None, say=print):
         sys.exit("No paper is left in the corpus, so there is nothing to count.")
     min_df = s["min_df"]
     sents_of, infos, n_boiler_kinds, n_cross = prepared(inc, s)
-    processed = {d["id"]: " ".join(x for _, x, _, _ in sents_of[d["id"]]) for d in inc}
     say("Preprocessed %d papers in %.0f s — %s sentences shared across papers removed (%s kinds)" % (
         len(inc), time.time() - t0, format(n_cross, ","), format(n_boiler_kinds, ",")))
 
@@ -604,20 +636,63 @@ def build_table(docs, rows, s, limit=None, say=print):
              "| Phrases (in ≥ %d papers) | %s — %s |" % (min_df, format(len(table), ","),
                                                          ", ".join("%d-word %s" % (n, format(per_n[n], ",")) for n in sorted(per_n))),
              "| Time | %.0f s |" % (time.time() - t0), "",
-             "Left out: `tag` an excluded tag, `short` full text under `min_chars`, `cjk` not an English paper, "
-             "`missing` no full-text cache. Which papers: `%s`. Paper IDs in the generated files are those of this "
+             "Left out: `tag` an excluded tag, `apart` named in the `papers_apart` list, `short` full text under `min_chars`, "
+             "`cjk` not an English paper, `missing` no full-text cache. Which papers: `%s`. Paper IDs in the generated files are those of this "
              "build — the index renumbers them when it is regenerated." % DOCUMENTS]
-    if s["spot_checks"]:
-        lines += ["", "## Spot checks", "",
-                  "`library` counts every indexed paper's full text as cached (references included); `corpus` counts "
-                  "the preprocessed sentences of the corpus. Words are joined by spaces or hyphens, with a boundary in front only.", "",
-                  "| Phrase | Library papers | Library occurrences | Corpus papers | Corpus occurrences |", "|---|---|---|---|---|"]
-        lines += ["| `%s` | %d | %d | %d | %d |" % r for r in _spot_checks(s["spot_checks"], docs, processed)]
     with open(os.path.join(out, SUMMARY), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     if not table:
         say("※ No phrase appears in %d or more papers — the table is empty. A small library needs a lower `phrases.min_df`." % min_df)
     return {"lines": lines[4:], "n_docs": len(inc), "n_phrases": len(table)}
+
+
+# ---- avoid lists -------------------------------------------------------------------------------
+
+_SEP_ROW = re.compile(r"^\|\s*:?-{3,}")
+_CELL_END = re.compile(r"(?<!\\)\|")
+_CODE_SPAN = re.compile(r"`([^`]+)`")
+
+
+def avoid_expression(line):
+    """The expression of one line of an avoid list, or '' — the first code span in the first cell of a table row; code
+    spans in a note after it are not expressions. The rule is the one research-writing's `grammar_baseline.py` reads
+    the same lists by."""
+    if not line.startswith("|") or _SEP_ROW.match(line):
+        return ""
+    cells = _CELL_END.split(line.strip()[1:])
+    m = _CODE_SPAN.search(cells[0])
+    return textio.nfc(m.group(1).replace("\\|", "|")).strip() if m else ""
+
+
+def load_avoid(paths):
+    """Avoid lists [(as given, path)] → ([(expression, row, list as given)], warnings)."""
+    rows, warns = [], []
+    for given, path in paths:
+        try:
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                lines = f.read().replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        except (OSError, UnicodeDecodeError) as e:
+            warns.append("Avoid list `%s` could not be read (%s) — check `phrases.avoid_lists`." % (given, type(e).__name__))
+            continue
+        n0 = len(rows)
+        rows += [(ex, " ".join(line.split()), given) for line in lines for ex in [avoid_expression(line)] if ex]
+        if len(rows) == n0:
+            warns.append("Avoid list `%s`: no code span found in the first column of its table." % given)
+    return rows, warns
+
+
+def _forms(text):
+    """The spellings an expression is compared by: lower case, hyphens as spaces, and an optional part such as `(s)`
+    both left out and written out."""
+    t = norm_text(text).lower()
+    forms = (" ".join(re.split(r"[\s\-]+", v.strip())) for v in (re.sub(r"\([^)]*\)", "", t), re.sub(r"[()]", "", t)))
+    return {" %s " % f for f in forms if f}
+
+
+def avoid_hits(phrase, rows):
+    """The rows whose expression contains the phrase, or is contained in it, as whole words."""
+    ps = _forms(phrase)
+    return [r for r in rows if any(p in e or e in p for p in ps for e in _forms(r[0]))]
 
 
 # ---- checking a phrase -------------------------------------------------------------------------
@@ -638,8 +713,9 @@ def stale_notes(meta, s):
     if not meta:
         return notes
     if meta.get("settings_fingerprint") != settings_fingerprint(s):
-        notes.append("The `phrases` settings that decide what is counted (%s) have changed since the table was built %s. "
-                     "Table figures follow the old settings — rebuild with `phrases`." % (", ".join(COUNTED_BY), meta.get("generated", "?")))
+        notes.append("What the phrase table counts has changed since it was built %s — the `phrases` settings (%s) or the "
+                     "tool's own counting rules. Table figures follow the old ones — rebuild with `phrases`."
+                     % (meta.get("generated", "?"), ", ".join(COUNTED_BY)))
     if meta.get("limit"):
         notes.append("This phrase table is a trial on the first %s papers of the corpus, not the whole corpus." % meta["limit"])
     return notes
@@ -712,6 +788,6 @@ def count_live(phrase, docs, n=3):
             continue
         df += 1; cnt += len(ms)
         if len(examples) < n:
-            examples.append("[%s %s %s%s] %s" % (d["id"], d["year"] or "----", d["author"], " core" if d["core"] else "",
-                                                snippet(d["_text"], ms[0])))
+            marks = (" core" if d["core"] else "") + (" apart" if d.get("apart") else "")
+            examples.append("[%s %s %s%s] %s" % (d["id"], d["year"] or "----", d["author"], marks, snippet(d["_text"], ms[0])))
     return df, cnt, examples

@@ -1,5 +1,15 @@
 # Phrase table and phrasebook
 
+<!-- toc -->
+**Contents**
+
+- Config — the `phrases` block of `paperindex.config.json`
+- What is written
+- Seed folder
+- Using it while writing
+- Limits
+<!-- /toc -->
+
 For writing with the expressions the held literature actually uses, instead of plausible ones nobody wrote: `phrases` counts every 1–5 word phrase of the library once, and `phrase-check` answers for one expression while writing.
 
 ```bash
@@ -20,19 +30,32 @@ Without it `phrases` stops and says so; `phrase-check` still counts in the full 
 | `out` | `_phrases` | Output folder, relative to `index_dir`. Refused inside the library, the full-text cache or the plugin |
 | `seeds` | (none) | Seed folder of the phrasebook, relative to the config file. Without it only the table is built |
 | `exclude_tags` | `[]` | Papers with one of these tags are left out of the corpus |
+| `papers_apart` | (none) | A list file, relative to the config file. The papers whose DOIs it names are left out of the corpus and counted apart — any papers that should not shape what the corpus shows, your own for example |
 | `core_tags` | `[]` | Papers with one of these tags are counted in the `df_core` column, and their sentences come first as examples |
 | `min_chars` | 5000 | Shorter full text (a scan, a cover page) is left out |
 | `max_cjk` | 200 | A text with more Hangul, kana or Han characters is not an English paper — left out |
 | `min_df` | 3 | A phrase enters the table when it appears in at least this many papers. Lower it for a small library |
 | `formulas` | `true` | Also count each phrase with chemical formulas replaced by `<f>` (`the <f> layer`) |
 | `abbreviations` | `[]` | More abbreviations whose period does not end a sentence (the built-in list leans towards materials journals) |
-| `spot_checks` | `[]` | Phrases whose counts are written into the build summary — a regression check of your own |
+| `boilerplate` | `[]` | More patterns of publisher text, as regular expressions (case ignored). A sentence matching one is left out, like those the built-in patterns catch (journal footers, licence lines). An invalid pattern is reported and skipped |
+| `avoid_lists` | `[]` | Avoid lists, as paths relative to the config file. `phrase-check` prints the rows they hold for a phrase; a new row goes into the first list |
 | `rebuild_hint_percent` | 20 | `phrase-check` suggests a rebuild once the index has grown or shrunk by this share since the table was built. 0: never |
 
 Tag names are compared by their current name, so a name the preset's `renamed` retired still works. A tag no paper carries,
 a missing cache file, an unknown key and an empty corpus or table are all reported. Examples are picked newest first.
 With no `phrases` block the whole library is the corpus, and the tool says so. **Added papers need no rebuild**: the `now` line
-of `phrase-check` is always current, and the rebuild suggestion comes at most once in 30 days. A table built with other settings is reported.
+of `phrase-check` is always current, and the rebuild suggestion comes at most once in 30 days. A table built with other settings, or by a
+version of the tool that counted by other rules, is reported.
+
+**Papers counted apart** (`papers_apart`) are out of the table, the phrasebook, the digest and the examples, so those show how
+the other papers write. `phrase-check` adds an `apart:` line with their own count, and `--scope apart` counts in them alone and
+shows their sentences — for staying consistent with what they already say. An expression they use is left out of the phrasebook's
+"Rare" and "Absent" lists and of the digest's not-used lists, however few papers of the corpus have it. The list file is any text;
+every DOI in it names a paper, and a DOI no indexed paper has is reported. A changed list makes the table read as built with other settings.
+
+An avoid list is a Markdown table; the expression of a row is the first code span of its first cell (`research-writing` reads
+the same lists by the same rule). A row is printed when its expression contains the phrase or is part of it, as whole words;
+hyphens count as spaces, and an optional part such as `(s)` matches written or left out. A list that cannot be read, or has no such row, is reported.
 
 ## What is written
 
@@ -42,7 +65,7 @@ Everything goes to the output folder; these files hold sentences from the papers
 |---|---|
 | `phrases.sqlite` | Table `phrases`: `phrase`, `n` (words), `df` (papers), `count` (occurrences), `df_core`, `s_abs` … `s_unk` (occurrences per section), `year_med`, `content_words`, `has_f`. Table `meta`: when and from what it was built |
 | `documents.csv` | Every indexed paper: in the corpus or the reason it is not, core, recognised sections |
-| `build_summary.md` | Corpus size, sentences per section, what was removed, spot checks |
+| `build_summary.md` | Corpus size, sentences per section, what was removed |
 | `phrasebook/<name>.md` | One per seed file: each seed with papers, occurrences, sections, surface forms and examples |
 | `phrasebook/verb_collocations.md`, `candidates.md`, `summary.md`, `results.json` | Verbs after a subject noun; frequent phrases no seed covers; counts per file; the digest's input |
 | `digest/<name>.md`, `digest/README.md` | The short form read while writing: per leaf the most used surface forms and what not to use |
@@ -87,6 +110,9 @@ Older seed folders are read as they are: a `file` key, the file names `_금지.j
 2. Draft with the surface forms it lists; leave out what a leaf lists as not used.
 3. Check an expression the digest does not have with `phrase-check`. With 0–1 papers, or when the examples show
    another meaning, do not use it and record it in the project's avoid list (`research-writing` `style-guide.md` "Usage").
+   The exception is an expression the papers counted apart use while the corpus has 0–1 papers: the count alone does not rule it
+   out — `phrase-check` says so on the `apart:` line, and the writer decides whether to keep it.
+   With `avoid_lists` set, the same command shows what the lists already say about the expression — no separate search of the list.
 
 ## Limits
 

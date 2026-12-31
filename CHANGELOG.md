@@ -5,6 +5,13 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 
 ## research-writing
 
+### 0.14.5 — 2026-12-31
+
+- `style-guide.md` "Usage" — where the literature config names the avoid list in `phrases.avoid_lists` (paper-index 0.14.0), `phrase-check`
+  prints the rows the list holds for an expression, so the list need not be searched by hand
+- The same bullet — an expression that the papers counted apart use (`phrases.papers_apart`, a list of papers left out of the corpus)
+  while the other papers hardly do is not dropped on the count alone: both counts are given and the user decides
+
 ### 0.14.4 — 2026-12-30
 
 - `style-guide.md` "Usage" — where the literature index has a phrasebook digest (paper-index 0.13.0), read the digest file for the section
@@ -120,6 +127,23 @@ User-facing changes to each plugin, newest first. Each released version gets a `
 - `plugin.json` has the keyword `scaffold`, which only the marketplace entry had
 
 ## paper-index
+
+### 0.14.0 — 2026-12-31
+
+- `phrase-check` looks each phrase up in the avoid lists named in the new key `phrases.avoid_lists` (paths relative to the config
+  file) and prints the rows they hold for it above the counts. The rows are read by the rule research-writing uses for the same
+  lists — the first code span of a row's first cell is the expression. For a phrase no paper uses, it names the list a new row goes into
+- New key `phrases.papers_apart` — a list file of DOIs naming papers to leave out of the corpus and count apart (your own papers are
+  one example). They are left out of the table, the phrasebook, the digest and the examples, so those show how the other papers write;
+  `phrase-check` reports them on an `apart:` line of their own, and `--scope apart` shows their sentences. Where those papers use an
+  expression and the corpus hardly does, `phrase-check` says so in place of the advice to avoid it, and an expression they use is left
+  out of the phrasebook's "Rare" and "Absent" lists and of the digest's not-used lists
+- New key `phrases.boilerplate` — your own patterns of publisher text (regular expressions); a sentence matching one is left out
+  of the table and the phrasebook. The built-in list no longer names one conference: a library that holds its proceedings adds
+  `"boilerplate": ["conference \\(ectc\\)", "components and technology conference"]` and counts as before
+- `phrases.spot_checks` is removed, with its section of the build summary. A config that still has the key gets the unknown-key warning
+- **Rebuild the table once with `phrases`.** A table built by 0.13.0 is reported as counted by other rules until then; `phrase-check`
+  keeps working, and its `now` line is current as always
 
 ### 0.13.0 — 2026-12-30
 

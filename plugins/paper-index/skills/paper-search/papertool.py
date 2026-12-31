@@ -757,14 +757,26 @@ def cmd_phrase_check(args):
     else:
         _warn(phrases_mod.stale_notes(meta, s))
         _warn([w for w in [phrases_mod.rebuild_hint(meta, rows, s)] if w])
-    pick, scope = None, ""
+    avoid, warns = phrases_mod.load_avoid(s["avoid_paths"])
+    _warn(warns)
+    if args.scope == "apart" and not s["papers_apart"].strip():
+        sys.exit("`--scope apart` needs `phrases.papers_apart` in the config — a list file naming the papers to count apart.")
+    pick, scope, apart = None, "", []
     if not args.table_only:
         docs, warns = phrases_mod.load_docs(rows, P, s, aliases)
         _warn(warns)
-        pick = [d for d in docs if d["_text"] and (args.scope == "library" or d["included"])]
-        scope = "every cached paper, %d" % len(pick) if args.scope == "library" else "corpus of %d papers" % len(pick)
+        apart = [d for d in docs if d["apart"] and d["_text"]]
+        if args.scope == "apart":
+            pick, scope = apart, "the %d papers counted apart" % len(apart)
+        else:
+            pick = [d for d in docs if d["_text"] and (args.scope == "library" or d["included"])]
+            scope = "every cached paper, %d" % len(pick) if args.scope == "library" else "corpus of %d papers" % len(pick)
     for phrase in args.phrases:
         print(f'"{phrase}"')
+        for _ex, row, name in phrases_mod.avoid_hits(phrase, avoid):
+            print(f"  avoid: {row} — {name}")
+        if s["avoid_paths"] and not phrases_mod.avoid_hits(phrase, avoid):
+            print(f"  avoid: no row in {len(s['avoid_paths'])} list(s)")
         if con is not None:
             key, row = phrases_mod.table_row(con, phrase)
             print("  table: " + (phrases_mod.format_row(row) if row else
@@ -773,8 +785,17 @@ def cmd_phrase_check(args):
         if pick is None:
             continue
         df, cnt, examples = phrases_mod.count_live(phrase, pick, args.n)
-        print(f"  now  : {df} papers, {cnt} occurrences ({scope})"
-              + ("" if df else " — not used in these papers: do not use it, and add it to the avoid list"))
+        aside = phrases_mod.count_live(phrase, apart, 0) if s["papers_apart"].strip() and args.scope == "corpus" else None
+        aside_uses = bool(aside and aside[0])
+        if df or aside_uses or args.scope == "apart":
+            unused = "" if df else " — not used in these papers"
+        else:
+            unused = (" — not used in these papers: do not use it, and add it to the avoid list"
+                      + (f" `{s['avoid_paths'][0][0]}`" if s["avoid_paths"] else ""))
+        print(f"  now  : {df} papers, {cnt} occurrences ({scope}){unused}")
+        if aside is not None:
+            print(f"  apart: {aside[0]} of {len(apart)} papers, {aside[1]} occurrences (the papers of `phrases.papers_apart`, not in the corpus)"
+                  + (" — these papers use it and the corpus hardly does: the writer decides" if aside_uses and df <= 1 else ""))
         for ex in examples:
             print("  e.g. : " + ex)
     if con is not None:
@@ -898,8 +919,8 @@ def main():
     p = sub.add_parser("phrase-check", help="how many papers use a phrase, with example sentences")
     p.add_argument("phrases", nargs="+", help="phrases to check, each quoted")
     p.add_argument("-n", type=int, default=3, help="example sentences per phrase (default 3)")
-    p.add_argument("--scope", choices=["corpus", "library"], default="corpus",
-                   help="corpus=papers the phrase table counts (default) / library=every cached paper")
+    p.add_argument("--scope", choices=["corpus", "library", "apart"], default="corpus",
+                   help="corpus=the table's papers (default) / library=every cached paper / apart=those of papers_apart")
     p.add_argument("--table-only", dest="table_only", action="store_true",
                    help="read the phrase table only, without scanning the full text")
     p.set_defaults(fn=cmd_phrase_check)

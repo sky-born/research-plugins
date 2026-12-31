@@ -125,7 +125,8 @@ python3 <도구경로>/papertool.py search "keyword"
   "phrases": {                      // 선택 — 표현 빈도표의 말뭉치. 없으면 라이브러리 전체를 셈
     "exclude_tags": ["Off-topic"],  // 이 태그가 붙은 논문은 뺌
     "core_tags": ["My topic"],      // 따로 한 열로 세고 예문에서 먼저 보임
-    "seeds": "phrase_seeds"         // 표현집의 시드 폴더(이 파일 기준). 표만 만들려면 뺌
+    "seeds": "phrase_seeds",        // 표현집의 시드 폴더(이 파일 기준). 표만 만들려면 뺌
+    "avoid_lists": ["avoid_phrases.md"]   // phrase-check 가 구문을 찾아보는 피할 표현 목록(이 파일 기준)
   }
 }
 ```
@@ -270,6 +271,9 @@ python3 <tool path>/papertool.py phrase-check "differs markedly" "in contrast to
   `phrase-check` 는 전문에서 그대로 세고 표현집 단계(`--only book`, `--only digest`)도 그대로 돕니다.
 - **말뭉치**는 설정의 `phrases` 블록으로 정합니다: 뺄 태그와 핵심 태그. 짧은 글과 영어가 아닌 글은 자동으로 빠지고
   참고문헌 목록은 잘라냅니다. 출력은 인덱스 폴더 아래 `_phrases/` 에 놓입니다.
+- **일부 논문은 따로 셀 수 있습니다**(`papers_apart`, DOI 를 적은 목록 파일). 목록의 논문은 말뭉치에서 빠지므로 표는 나머지 논문이
+  쓰는 표현을 보이고, `phrase-check` 는 그 논문들을 따로 한 줄로 보입니다. 본인 논문을 적어 두는 것이 한 예입니다. 그러면 표는
+  남들이 쓰는 표현을, 그 한 줄은 본인이 써 온 표현을 보입니다.
 - **표현집**에는 시드가 필요합니다. 절과 쓰임새별로 직접(또는 요청해서 에이전트가) 적은 표현이고, 수는 도구가 셉니다.
   `templates/phrasebook/` 에 작은 예시가 있습니다. 요약본은 에이전트가 문장을 쓸 때 읽는 짧은 판입니다.
 - **편 수는 쓰임만 보여 줍니다. 뜻이나 문법은 보여 주지 않습니다.** 그래서 `phrase-check` 가 예문을 함께 내며, 예문은 원고에 옮기지 않습니다.

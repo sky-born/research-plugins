@@ -208,12 +208,12 @@ def build_corpus(docs, s):
     return corpus
 
 
-_CORPUS = None
+_CORPUS, _APART = None, ()
 
 
-def _init(corpus):
-    global _CORPUS
-    _CORPUS = corpus
+def _init(corpus, apart=()):
+    global _CORPUS, _APART
+    _CORPUS, _APART = corpus, apart
 
 
 def _norm_form(x):
@@ -237,7 +237,8 @@ def _clip(sent, a, b, words=45):
 
 
 def scan(task):
-    """(key, regex source, hint) → (key, statistics of one seed). Runs in a worker process."""
+    """(key, regex source, hint) → (key, statistics of one seed). Runs in a worker process. `apart` is the number of
+    papers counted apart that have the seed — a count only: their forms and sentences stay out of the results."""
     key, pat, hint = task
     rx = re.compile(pat, re.I)
     df = count = core = 0
@@ -265,12 +266,13 @@ def scan(task):
         cands.append((pr, "[%s %s %s%s] %s" % (d["id"], d["year"] or "----", d["author"], _mark(d),
                                               _clip(d["sents"][k], a, b, EX_WORDS))))
     cands.sort()
+    apart = sum(1 for d in _APART if not (hint and hint not in d["text"].lower()) and rx.search(d["text"]))
     return key, {"df": df, "count": count, "core": core, "sec": dict(sec),
                  "forms": forms.most_common(3), "year_med": int(statistics.median(years)) if years else 0,
-                 "examples": [c[1] for c in cands[:2]]}
+                 "examples": [c[1] for c in cands[:2]], "apart": apart}
 
 
-def scan_all(tasks, corpus, jobs, say=print):
+def scan_all(tasks, corpus, jobs, say=print, apart=()):
     """Scan every seed, in `jobs` worker processes; one process when a pool cannot be started."""
     results, t0 = {}, time.time()
 
@@ -282,13 +284,13 @@ def scan_all(tasks, corpus, jobs, say=print):
 
     if jobs > 1 and len(tasks) > 1:
         try:
-            with ProcessPoolExecutor(max_workers=jobs, initializer=_init, initargs=(corpus,)) as ex:
+            with ProcessPoolExecutor(max_workers=jobs, initializer=_init, initargs=(corpus, apart)) as ex:
                 collect(ex.map(scan, tasks, chunksize=8))
             return results
         except (OSError, RuntimeError) as e:        # no worker processes here (BrokenProcessPool is a RuntimeError)
             say("※ Worker processes could not be used (%s) — scanning in one process." % e)
             results.clear()
-    _init(corpus)
+    _init(corpus, apart)
     collect(map(scan, tasks))
     return results
 
@@ -336,7 +338,8 @@ def book_file(spec, results, flags, n_docs):
     lines += ["**How to read** — an entry is `seed` — papers, occurrences, core papers, main sections, median "
               "year. `forms` are the three most frequent surface forms (numbers as #). **avoid** and **caution** come from "
               "the flags file of the seed folder. \"Rare\" and \"Absent\" at the end of a leaf are expressions the "
-              "literature does not use — **do not use them.**", ""]
+              "literature does not use — **do not use them.** Both leave out an expression that the papers counted "
+              "apart use (`papers_apart` in the config): `phrase-check` gives its counts, and the writer decides.", ""]
     stats = {"seeds": 0, "zero": 0, "rare": 0}
     for li, leaf in enumerate(spec["leaves"], 1):
         lines += ["## %d. %s" % (li, leaf["leaf"]), ""]
@@ -347,8 +350,10 @@ def book_file(spec, results, flags, n_docs):
         wide = [(x, r) for x, r in rows if r["df"] >= 3 and is_wide(x)]
         main = [(x, r) for x, r in rows if r["df"] >= 3 and not is_wide(x)]
         rare = [(x, r) for x, r in rows if 1 <= r["df"] <= 2]
-        zero = [x for x, r in rows if r["df"] == 0]
+        zero = [(x, r) for x, r in rows if r["df"] == 0]
         stats["rare"] += len(rare); stats["zero"] += len(zero)
+        rare = [(x, r) for x, r in rare if not r.get("apart")]      # the summary counts every seed; the two lists
+        zero = [x for x, r in zero if not r.get("apart")]           # leave out what the papers counted apart use
         for seed, r in main:
             lines.append("- **`%s`** — %d papers, %s occurrences, core %d, %s, ~%s%s" % (
                 seed, r["df"], format(r["count"], ","), r["core"], _sections(r["sec"]),
@@ -463,9 +468,10 @@ def build_book(docs, s, jobs=1, limit=None, say=print):
     if limit:
         inc = inc[:limit]
     corpus = build_corpus(inc, s)
+    apart = build_corpus([d for d in docs if d.get("apart") and d["_text"]], s)      # prepared on their own
     n_docs = len(corpus)
-    say("Corpus of %d papers ready in %.0f s" % (n_docs, time.time() - t0))
-    results = scan_all(tasks, corpus, jobs, say)
+    say("Corpus of %d papers ready in %.0f s%s" % (n_docs, time.time() - t0, ", %d counted apart" % len(apart) if apart else ""))
+    results = scan_all(tasks, corpus, jobs, say, apart)
     say("Seeds scanned in %.0f s" % (time.time() - t0))
 
     out = os.path.join(s["out_dir"], BOOK_DIR)
@@ -567,7 +573,7 @@ def digest_file(spec, seeds, flags, top, n_docs):
         if wide_forms:
             topw = sorted(wide_forms.items(), key=lambda kv: -kv[1])[:WIDE_FORMS]
             lines.append("  wide patterns (occurrences): " + ", ".join("`%s` %d" % (f, c) for f, c in topw))
-        unused = [_short(x["seed"]) for x in sorted(rows, key=lambda x: x["df"]) if x["df"] <= 2]
+        unused = [_short(x["seed"]) for x in sorted(rows, key=lambda x: x["df"]) if x["df"] <= 2 and not x.get("apart")]
         if unused:
             lines.append("  not used (0–2 papers): " + ", ".join("`%s`" % a for a in unused))
         lines.append("")
@@ -618,7 +624,9 @@ def build_digest(s, say=print):
             "3. Draft with the surface forms listed there. Do not use what a leaf lists as not used, nor an expression of "
             "the project's avoid list.",
             "4. Check a phrase the digest does not have with `papertool.py phrase-check \"<phrase>\"`. With 0–1 papers, or when "
-            "the examples show another meaning, do not use it and add it to the avoid list.", "",
+            "the examples show another meaning, do not use it and add it to the avoid list. The exception is an expression "
+            "the papers counted apart use (the `apart:` line, where the config has `papers_apart`): the count alone does not "
+            "rule it out, and the writer decides. A leaf's not-used list leaves such an expression out.", "",
             "Frequency is not a recommendation: a **caution** mark and the project's style rules come first, and a paper "
             "count shows that an expression is used, not that its grammar is right."]
     _write(os.path.join(out, "README.md"), idx)

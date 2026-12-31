@@ -116,6 +116,8 @@ and state only the facts.
 - **Where the literature index has a phrasebook digest, read it before drafting.** Open only the digest file for the section at hand, and check
   an expression it does not list with `phrase-check` of `paper-search` (`search --count-only` where there is no phrase table). With 0–1 papers,
   or when the examples show another meaning, do not use the expression; give the paper count of a newly introduced one in the reason for the proposed revision.
+  Where `phrase-check` reports papers counted apart (a list the literature config names — the author's own papers, for example) and they
+  use an expression the other papers hardly use, do not drop it on the count alone: give both counts and let the user decide.
 - **Usage in the literature is not evidence that the grammar is correct.** The number of papers in the held literature or a corpus is evidence only that the expression is used in the field,
   and even if it appears in many papers, it may be the same error made by non-native authors. Judge preposition pairs, articles and word order separately, regardless of the number of papers,
   and when the judgment disagrees with the count, follow the judgment and give the reason in the reason for the proposed revision.
@@ -123,7 +125,8 @@ and state only the facts.
   share one file, and if none is set, it is a single `avoid_phrases.md` at the project root (not one per revision-round folder). It has five columns,
   `expression · papers (tool · date) · why · instead · record`. `why` is one of `not in the literature` · `different meaning` · `grammar error (with count)`, and
   `record` is a single link written from the project folder. A list that already exists keeps its own column names — add rows in its format.
-  **Do not read it end to end** — before using a new expression, look it up with `grep -F` and read only the rows that match,
+  **Do not read it end to end** — before using a new expression, look it up with `grep -F` and read only the rows that match
+  (where the literature config names the list in `phrases.avoid_lists`, `phrase-check` prints those rows with the counts),
   and add one row at the end of the table for an expression you have screened out.
 
 ### Keep — do not change these
